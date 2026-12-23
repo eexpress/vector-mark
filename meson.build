@@ -19,11 +19,16 @@ executable('vector-mark',
 )
 
 install_data(
-  'local.vector-mark.desktop',
+  'vector-mark.desktop',
   install_dir: get_option('datadir') / 'applications'
 )
 
 install_data(
-  'local.vector-mark.metainfo.xml',
+  'vector-mark.svg',
+  install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps'
+)
+
+install_data(
+  'vector-mark.metainfo.xml',
   install_dir: get_option('datadir') / 'metainfo'
 )

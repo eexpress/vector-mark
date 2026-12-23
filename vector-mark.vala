@@ -1734,7 +1734,7 @@ public class MarkWindow : ApplicationWindow {
 
 public class VectorMarkApplication : Gtk.Application {
     public VectorMarkApplication() {
-        Object(application_id: "local.vector-mark", flags: ApplicationFlags.HANDLES_OPEN);
+        Object(application_id: "vector.mark", flags: ApplicationFlags.HANDLES_OPEN);
     }
 
     protected override void activate() {

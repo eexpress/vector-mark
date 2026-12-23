@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>local.vector-mark</id>
+  <id>vector-mark</id>
   <name>Vector Mark</name>
   <summary>Annotate screenshots with vector shapes</summary>
   <metadata_license>CC0-1.0</metadata_license>
@@ -21,7 +21,7 @@
       be saved as .vmark files.
     </p>
   </description>
-  <launchable type="desktop-id">local.vector-mark.desktop</launchable>
+  <launchable type="desktop-id">vector-mark.desktop</launchable>
   <url type="homepage">https://github.com/eexpress/vector-mark</url>
   <url type="bugtracker">https://github.com/eexpress/vector-mark/issues</url>
   <screenshots>

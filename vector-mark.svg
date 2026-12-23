@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Vector Mark icon: the blue blades of the Shutter logo (shutter-project/shutter,
+     share/icons/hicolor/scalable/apps/shutter.svg, GPL-3.0-or-later), grey blades removed. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="512" height="512" viewBox="67.5 46 420 420" version="1.1">
+  <defs>
+    <radialGradient id="bladeFillA" gradientUnits="userSpaceOnUse" gradientTransform="matrix(-0.09262697,0,0,0.0897208,55.42589,4.6405089)" cx="353.6283" cy="195.42476" fx="353.6283" fy="195.42476" r="220.11942">
+      <stop offset="0" style="stop-color:#44b5e8;stop-opacity:1"/>
+      <stop offset="1" style="stop-color:#0d5174;stop-opacity:1"/>
+    </radialGradient>
+    <linearGradient id="bladeStrokeA" gradientUnits="userSpaceOnUse" x1="21.76375" y1="19.860807" x2="32.258671" y2="11.863195">
+      <stop offset="0" style="stop-color:#10567a;stop-opacity:1"/>
+      <stop offset="1" style="stop-color:#000000;stop-opacity:0;"/>
+    </linearGradient>
+    <radialGradient id="bladeFillB" gradientUnits="userSpaceOnUse" gradientTransform="matrix(-0.10668165,0.09608055,0.12859484,0.07478475,36.546,-25.199397)" cx="353.6283" cy="241.04938" fx="353.6283" fy="241.04938" r="220.11942">
+      <stop offset="0" style="stop-color:#44b5e8;stop-opacity:1"/>
+      <stop offset="1" style="stop-color:#116b98;stop-opacity:1"/>
+    </radialGradient>
+    <linearGradient id="bladeStrokeB" gradientUnits="userSpaceOnUse" x1="18.613689" y1="21.835957" x2="19.86496" y2="7.3067489">
+      <stop offset="0" style="stop-color:#10567a;stop-opacity:1"/>
+      <stop offset="1" style="stop-color:#000000;stop-opacity:0;"/>
+    </linearGradient>
+  </defs>
+  <g transform="matrix(9.0437848,0,0,9.0437848,39.9371954,37.778438)">
+    <path id="path7529-0-3-0-5-3" d="M 19.86496,7.3067489 C 13.93269,14.206489 17.18541,24.181354 18.61369,21.835956 24.88991,6.2949894 43.96771,8.4458509 42.98206,6.2116219 41.99641,3.9773929 25.79721,0.4070199 19.86496,7.3067489 z" style="fill:url(#bladeFillB);fill-opacity:1;fill-rule:nonzero;stroke:url(#bladeStrokeB);stroke-width:0.33171952;stroke-miterlimit:4;stroke-dasharray:none"/>
+    <path id="path3212-0-5-3-9-1-5-0" d="m 32.25867,11.863195 c -6.06279,0.732909 -12.35542,8.496133 -10.49492,7.997613 10.90177,-3.167384 18.00759,1.35972 19.99284,1.47122 1.98526,0.1115 -3.43514,-10.201743 -9.49792,-9.468833 z" style="fill:url(#bladeFillA);fill-opacity:1;fill-rule:nonzero;stroke:url(#bladeStrokeA);stroke-width:0.33171952;stroke-miterlimit:4;stroke-dasharray:none"/>
+    <use id="use6335-0-61-4-9-7-8" xlink:href="#path3212-0-5-3-9-1-5-0" transform="matrix(0.63189628,0.77505296,-0.77505296,0.63189628,28.906499,-8.9316783)" style=";display:inline"/>
+    <use id="use6337-6-32-3-6-0-9" xlink:href="#path3212-0-5-3-9-1-5-0" transform="matrix(-0.20976945,0.97775088,-0.97775088,-0.20976945,54.187554,8.0707804)" style=";display:inline"/>
+    <use id="use6339-0-2-5-9-0-7" xlink:href="#path3212-0-5-3-9-1-5-0" transform="matrix(-0.89642402,0.44319745,-0.44319745,-0.89642402,56.670788,38.566035)" style=";display:inline"/>
+  </g>
+</svg>

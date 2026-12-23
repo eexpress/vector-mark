@@ -42,14 +42,15 @@ Vector Mark 是一个用 Vala + GTK4 + Cairo 写的轻量矢量标注工具：
 %meson_install
 
 %check
-desktop-file-validate %{buildroot}%{_datadir}/applications/local.vector-mark.desktop
+desktop-file-validate %{buildroot}%{_datadir}/applications/vector-mark.desktop
 
 %files
 %license LICENSE
 %doc README.md vector-mark.png
 %{_bindir}/vector-mark
-%{_datadir}/applications/local.vector-mark.desktop
-%{_datadir}/metainfo/local.vector-mark.metainfo.xml
+%{_datadir}/applications/vector-mark.desktop
+%{_datadir}/icons/hicolor/scalable/apps/vector-mark.svg
+%{_datadir}/metainfo/vector-mark.metainfo.xml
 
 %changelog
 * Wed Dec 23 2026 eexpress <eexpress@users.noreply.github.com> - 0.1.0-1
