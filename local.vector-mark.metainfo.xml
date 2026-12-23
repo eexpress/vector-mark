@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>local.vector-mark</id>
+  <name>Vector Mark</name>
+  <summary>Annotate screenshots with vector shapes</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="github.com.eexpress">
+    <name>eexpress</name>
+  </developer>
+  <description>
+    <p>
+      Vector Mark is a lightweight GTK4 annotation tool: open a screenshot,
+      draw rectangles, ellipses, lines, arrows and text on top of it, then
+      export a clean PNG at the original resolution.
+    </p>
+    <p>
+      Its workflow is modelled on Shutter, the classic Linux screenshot tool
+      that combined capturing and annotating in one window. Shapes are kept as
+      vector objects, so they can be moved and edited later, and projects can
+      be saved as .vmark files.
+    </p>
+  </description>
+  <launchable type="desktop-id">local.vector-mark.desktop</launchable>
+  <url type="homepage">https://github.com/eexpress/vector-mark</url>
+  <url type="bugtracker">https://github.com/eexpress/vector-mark/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <image type="source">https://raw.githubusercontent.com/eexpress/vector-mark/main/vector-mark.png</image>
+      <caption>Annotating a screenshot with shapes and text</caption>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>Graphics</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-23"/>
+  </releases>
+</component>

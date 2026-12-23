@@ -1,0 +1,56 @@
+%define debug_package %{nil}
+
+Name:           vector-mark
+Version:        0.1.0
+Release:        1%{?dist}
+Summary:        GTK4 vector annotation tool for screenshots, inspired by Shutter
+
+License:        GPL-3.0-only
+URL:            https://github.com/eexpress/vector-mark
+Source0:        %{name}-%{version}.tar.gz
+
+BuildRequires:  meson
+BuildRequires:  ninja-build
+BuildRequires:  gcc
+BuildRequires:  vala
+BuildRequires:  pkgconfig(gtk4)
+BuildRequires:  pkgconfig(cairo)
+BuildRequires:  pkgconfig(gdk-pixbuf-2.0)
+BuildRequires:  pkgconfig(pango)
+BuildRequires:  pkgconfig(pangocairo)
+BuildRequires:  desktop-file-utils
+
+Requires:       gtk4
+Requires:       adwaita-icon-theme
+
+%description
+Vector Mark 是一个用 Vala + GTK4 + Cairo 写的轻量矢量标注工具：
+打开截图，在图上画矩形、椭圆、直线、箭头和文字，按原图分辨率导出 PNG。
+
+它的操作方式参照 2009 年起流行的截图工具 Shutter——把“打开一张图、
+用矢量图元把要说的东西标出来、导出”压缩在同一个窗口里。图形以矢量对象
+保存，可以随时移动修改，也能存成 .vmark 工程下次继续编辑。
+
+%prep
+%autosetup
+
+%build
+%meson
+%meson_build
+
+%install
+%meson_install
+
+%check
+desktop-file-validate %{buildroot}%{_datadir}/applications/local.vector-mark.desktop
+
+%files
+%license LICENSE
+%doc README.md vector-mark.png
+%{_bindir}/vector-mark
+%{_datadir}/applications/local.vector-mark.desktop
+%{_datadir}/metainfo/local.vector-mark.metainfo.xml
+
+%changelog
+* Wed Dec 23 2026 eexpress <eexpress@users.noreply.github.com> - 0.1.0-1
+- Initial package
