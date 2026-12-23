@@ -131,6 +131,16 @@ sudo dnf install ~/rpmbuild/RPMS/x86_64/vector-mark-0.1.0-1.*.rpm
 
 安装后应用菜单里会出现 **Vector Mark**，也可以直接命令行运行 `vector-mark`。
 
+## 下载
+
+最新 RPM 在 [Releases](https://github.com/eexpress/vector-mark/releases/latest) 页，仓库根目录也放了一份同名的预编译包。一条命令装好：
+
+```bash
+sudo dnf install https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark-0.1.0-1.fc45.x86_64.rpm
+```
+
+目前只打包了 Fedora 45 x86_64 的 RPM；其他发行版请按上面的方式从源码编译。
+
 ---
 
 ## 技术栈
