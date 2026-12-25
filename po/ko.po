@@ -1,0 +1,271 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: vector-mark 0.3.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-25 11:17+0800\n"
+"PO-Revision-Date: 2026-12-25 16:00+0800\n"
+"Last-Translator: eexpress <eexpress@users.noreply.github.com>\n"
+"Language-Team: ko\n"
+"Language: ko\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: vector-mark.vala:717
+msgid "已删除选中对象"
+msgstr "선택한 개체를 삭제했습니다"
+
+#: vector-mark.vala:766
+#, c-format
+msgid "已打开图片：%s"
+msgstr "이미지를 열었습니다: %s"
+
+#: vector-mark.vala:774
+#, c-format
+msgid "PNG 已导出：%s"
+msgstr "PNG를 내보냈습니다: %s"
+
+#: vector-mark.vala:810
+#, c-format
+msgid "工程已保存：%s"
+msgstr "프로젝트를 저장했습니다: %s"
+
+#: vector-mark.vala:865
+#, c-format
+msgid "工程已打开：%s"
+msgstr "프로젝트를 열었습니다: %s"
+
+#: vector-mark.vala:1137
+msgid "序号最多 9 个（❶–❾），请先删除部分序号后再添加"
+msgstr "번호는 최대 9개(❶–❾)입니다. 추가하기 전에 일부를 삭제하세요"
+
+#: vector-mark.vala:1153
+#, c-format
+msgid "已放置序号 %s，已切回选择工具"
+msgstr "번호 %s을(를) 배치하고 선택 도구로 돌아갔습니다"
+
+#: vector-mark.vala:1224
+msgid "已调整图形大小"
+msgstr "도형 크기를 조정했습니다"
+
+#: vector-mark.vala:1388 vector-mark.vala:2081
+msgid "打开图片"
+msgstr "이미지 열기"
+
+#: vector-mark.vala:1393 vector-mark.vala:2102
+msgid "打开工程"
+msgstr "프로젝트 열기"
+
+#: vector-mark.vala:1398 vector-mark.vala:2208 vector-mark.vala:2227
+msgid "保存工程"
+msgstr "프로젝트 저장"
+
+#: vector-mark.vala:1403 vector-mark.vala:2243
+msgid "导出 PNG"
+msgstr "PNG 내보내기"
+
+#: vector-mark.vala:1419
+msgid "选择"
+msgstr "선택"
+
+#: vector-mark.vala:1420
+msgid "矩形"
+msgstr "사각형"
+
+#: vector-mark.vala:1421
+msgid "椭圆"
+msgstr "타원"
+
+#: vector-mark.vala:1422
+msgid "直线"
+msgstr "직선"
+
+#: vector-mark.vala:1423
+msgid "箭头"
+msgstr "화살표"
+
+#: vector-mark.vala:1424
+msgid "文字"
+msgstr "텍스트"
+
+#: vector-mark.vala:1425
+msgid "序号"
+msgstr "번호"
+
+#: vector-mark.vala:1511
+msgid "不透明度"
+msgstr "불투명도"
+
+#: vector-mark.vala:1534
+msgid "填充色（可调不透明度）"
+msgstr "채우기 색 (불투명도 조절 가능)"
+
+#: vector-mark.vala:1541
+msgid "填充色"
+msgstr "채우기 색"
+
+#: vector-mark.vala:1548
+msgid "描边色"
+msgstr "선 색"
+
+#: vector-mark.vala:1552
+msgid "线宽"
+msgstr "선 두께"
+
+#: vector-mark.vala:1555
+msgid "方框圆角档位（0–9，0 为直角，内部圆角半径 = 档位 × 10 像素）"
+msgstr "사각형 모서리 둥글기 (0–9, 0은 직각, 내부 반지름 = 단계 × 10 픽셀)"
+
+#: vector-mark.vala:1557
+msgid "圆角"
+msgstr "모서리 둥글기"
+
+#: vector-mark.vala:1560
+msgid "启用阴影"
+msgstr "그림자 사용"
+
+#: vector-mark.vala:1562
+msgid "阴影"
+msgstr "그림자"
+
+#: vector-mark.vala:1565 vector-mark.vala:1572
+msgid "阴影偏移 X"
+msgstr "그림자 오프셋 X"
+
+#: vector-mark.vala:1568 vector-mark.vala:1574
+msgid "阴影偏移 Y"
+msgstr "그림자 오프셋 Y"
+
+#: vector-mark.vala:1571
+msgid "阴影 X"
+msgstr "그림자 X"
+
+#: vector-mark.vala:1573
+msgid "阴影 Y"
+msgstr "그림자 Y"
+
+#: vector-mark.vala:1577
+msgid "阴影模糊半径"
+msgstr "그림자 흐림 반경"
+
+#: vector-mark.vala:1579
+msgid "模糊"
+msgstr "흐림"
+
+#: vector-mark.vala:1580
+msgid "阴影模糊"
+msgstr "그림자 흐림"
+
+#. 不再用 Gtk.FontButton：4.24 里它包着 FontDialogButton，打开的选择器里字体列表是空的
+#. （实测 ListView model=0）。改成普通按钮 + Gtk.FontDialog.choose_font()，走系统选择器，
+#. 列表能正常列出 250+ 个字体族。
+#: vector-mark.vala:1586 vector-mark.vala:2011
+msgid "选择字体"
+msgstr "글꼴 선택"
+
+#: vector-mark.vala:1594
+msgid "字体"
+msgstr "글꼴"
+
+#: vector-mark.vala:1607
+msgid "文字内容"
+msgstr "텍스트 내용"
+
+#: vector-mark.vala:1618
+msgid "准备就绪"
+msgstr "준비 완료"
+
+#: vector-mark.vala:1773
+msgid "放大（滚轮上滚）"
+msgstr "확대 (휠 위로)"
+
+#: vector-mark.vala:1782
+msgid "滚轮缩放，中键拖动平移"
+msgstr "휠로 확대/축소, 가운데 버튼 드래그로 이동"
+
+#: vector-mark.vala:1786
+msgid "缩小（滚轮下滚）"
+msgstr "축소 (휠 아래로)"
+
+#: vector-mark.vala:1794
+msgid "适应窗口"
+msgstr "창에 맞추기"
+
+#: vector-mark.vala:1802
+msgid "恢复 100%"
+msgstr "100%로 되돌리기"
+
+#: vector-mark.vala:2068
+msgid "图片"
+msgstr "이미지"
+
+#: vector-mark.vala:2075
+msgid "Vector Mark 工程"
+msgstr "Vector Mark 프로젝트"
+
+#: vector-mark.vala:2081 vector-mark.vala:2102
+msgid "打开"
+msgstr "열기"
+
+#: vector-mark.vala:2081 vector-mark.vala:2102 vector-mark.vala:2144
+#: vector-mark.vala:2208 vector-mark.vala:2227 vector-mark.vala:2243
+msgid "取消"
+msgstr "취소"
+
+#: vector-mark.vala:2092
+#, c-format
+msgid "打开图片失败：%s"
+msgstr "이미지를 열지 못했습니다: %s"
+
+#: vector-mark.vala:2113 vector-mark.vala:2274
+#, c-format
+msgid "打开工程失败：%s"
+msgstr "프로젝트를 열지 못했습니다: %s"
+
+#: vector-mark.vala:2142
+msgid "保存更改？"
+msgstr "변경 사항을 저장할까요?"
+
+#: vector-mark.vala:2143
+msgid "当前工程有尚未保存的修改，退出前要先保存吗？"
+msgstr "저장하지 않은 변경 사항이 있습니다. 종료하기 전에 저장할까요?"
+
+#: vector-mark.vala:2144
+msgid "不保存"
+msgstr "저장 안 함"
+
+#: vector-mark.vala:2144 vector-mark.vala:2208 vector-mark.vala:2227
+msgid "保存"
+msgstr "저장"
+
+#: vector-mark.vala:2180
+#, c-format
+msgid "保存工程失败：%s"
+msgstr "프로젝트를 저장하지 못했습니다: %s"
+
+#: vector-mark.vala:2181
+msgid "保存工程失败"
+msgstr "프로젝트를 저장하지 못했습니다"
+
+#: vector-mark.vala:2183
+msgid "确定"
+msgstr "확인"
+
+#: vector-mark.vala:2243
+msgid "导出"
+msgstr "내보내기"
+
+#: vector-mark.vala:2245
+msgid "PNG 图片"
+msgstr "PNG 이미지"
+
+#: vector-mark.vala:2256
+#, c-format
+msgid "导出 PNG 失败：%s"
+msgstr "PNG 내보내기에 실패했습니다: %s"
+
+#: vector-mark.vala:2293
+#, c-format
+msgid "无法打开文件：%s"
+msgstr "파일을 열 수 없습니다: %s"

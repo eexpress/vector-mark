@@ -1,7 +1,7 @@
 %define debug_package %{nil}
 
 Name:           vector-mark
-Version:        0.2.0
+Version:        0.3.0
 Release:        1%{?dist}
 Summary:        GTK4 vector annotation tool for screenshots, inspired by Shutter
 
@@ -19,6 +19,7 @@ BuildRequires:  pkgconfig(gdk-pixbuf-2.0)
 BuildRequires:  pkgconfig(pango)
 BuildRequires:  pkgconfig(pangocairo)
 BuildRequires:  desktop-file-utils
+BuildRequires:  gettext
 
 Requires:       gtk4
 Requires:       adwaita-icon-theme
@@ -40,11 +41,12 @@ Vector Mark 是一个用 Vala + GTK4 + Cairo 写的轻量矢量标注工具：
 
 %install
 %meson_install
+%find_lang %{name}
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/vector-mark.desktop
 
-%files
+%files -f %{name}.lang
 %license LICENSE
 %doc README.md vector-mark.png
 %{_bindir}/vector-mark
@@ -54,6 +56,11 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/vector-mark.desktop
 %{_datadir}/mime/packages/vector-mark-mime.xml
 
 %changelog
+* Fri Dec 25 2026 eexpress <eexpress@users.noreply.github.com> - 0.3.0-1
+- Add gettext i18n: Simplified Chinese, English, French, German, Japanese and Korean
+- Translate all UI strings (toolbar, property panel, status messages, dialogs, file filters)
+- Install compiled .mo files under %{_datadir}/locale and bind the domain at startup
+
 * Fri Dec 25 2026 eexpress <eexpress@users.noreply.github.com> - 0.2.0-1
 - Add auto-increment sequence marker tool and non-text shape resize handles
 - Auto-switch to select tool after placing any item; keep selection across tool switches

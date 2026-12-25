@@ -2,6 +2,11 @@
 Type=Application
 Name=Vector Mark
 Comment=Lightweight GTK4 vector annotation tool inspired by Shutter
+Comment[zh_CN]=受 Shutter 启发的轻量 GTK4 矢量标注工具
+Comment[de]=Leichtes GTK4-Vektor-Anmerkungswerkzeug, inspiriert von Shutter
+Comment[fr]=Léger outil d'annotation vectorielle GTK4 inspiré de Shutter
+Comment[ja]=Shutter に着想を得た軽量 GTK4 ベクター注釈ツール
+Comment[ko]=Shutter에서 영감을 받은 가벼운 GTK4 벡터 주석 도구
 Exec=vector-mark %f
 Icon=vector-mark
 Terminal=false

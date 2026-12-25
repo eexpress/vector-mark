@@ -1,8 +1,11 @@
 project('vector-mark', ['vala', 'c'],
-  version: '0.2.0',
+  version: '0.3.0',
   meson_version: '>= 1.0',
   default_options: ['warning_level=2', 'buildtype=debugoptimized']
 )
+
+i18n = import('i18n')
+fs = import('fs')
 
 gtk_dep = dependency('gtk4')
 cairo_dep = dependency('cairo')
@@ -12,11 +15,33 @@ pangocairo_dep = dependency('pangocairo')
 c_compiler = meson.get_compiler('c')
 m_dep = c_compiler.find_library('m')
 
+# gettext：翻译域固定为项目名；localedir 跟随安装前缀（RPM 构建时就是 /usr/share/locale）。
+# 两个值写进生成的 config.vala，程序运行时据此绑定域，保证翻译能被找到。
+translation_domain = meson.project_name()
+localedir = get_option('localedir')
+if not fs.is_absolute(localedir)
+  localedir = get_option('prefix') / localedir
+endif
+
+config = configuration_data()
+config.set_quoted('GETTEXT_PACKAGE', translation_domain)
+config.set_quoted('LOCALEDIR', localedir)
+config_vala = configure_file(
+  input: 'config.vala.in',
+  output: 'config.vala',
+  configuration: config
+)
+
 executable('vector-mark',
   'vector-mark.vala',
+  config_vala,
   dependencies: [gtk_dep, cairo_dep, pixbuf_dep, pango_dep, pangocairo_dep, m_dep],
+  # glib 的 gi18n-lib.h 要求 C 层先定义 GETTEXT_PACKAGE（Vala 的 dgettext 会包含它）
+  c_args: ['-DGETTEXT_PACKAGE="' + translation_domain + '"'],
   install: true
 )
+
+subdir('po')
 
 install_data(
   'vector-mark.desktop',

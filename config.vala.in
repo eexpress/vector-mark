@@ -1,0 +1,5 @@
+// 由 meson 依据安装前缀生成（configure_file），不要手改；构建目录里的 config.vala 才是生效版本。
+namespace VmConfig {
+    public const string GETTEXT_PACKAGE = @GETTEXT_PACKAGE@;
+    public const string LOCALEDIR = @LOCALEDIR@;
+}

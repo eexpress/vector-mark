@@ -22,6 +22,51 @@ const double SHADOW_MAX_OFFSET = 5;
 const double SHADOW_MAX_BLUR = 5;
 const double SHADOW_ALPHA = 0.62;
 
+// 界面文案统一走 tr()（gettext）：源码里的中文就是 msgid，其他语言的译文在 po/ 目录，
+// 编译后安装为 LOCALEDIR/<lang>/LC_MESSAGES/vector-mark.mo。
+// GETTEXT_PACKAGE 与 LOCALEDIR 来自 meson 生成的 config.vala（跟随安装前缀）。
+// 函数名不用 _()：Vala 会把它原样输出成 C 函数 _，与 glib 的 _() 宏冲突。
+private string tr(string msgid) {
+    return GLib.dgettext(VmConfig.GETTEXT_PACKAGE, msgid);
+}
+
+// 翻译目录查找顺序：VECTOR_MARK_LOCALEDIR 环境变量 → 安装前缀的 share/locale
+// → 可执行文件旁边的 po/（meson builddir 就是这种布局）→ <bindir>/../share/locale。
+// 这样 ./builddir/vector-mark 没安装也能读到译文，装好的系统仍走 LOCALEDIR。
+private string find_localedir() {
+    var dirs = new GenericArray<string>();
+    var env = Environment.get_variable("VECTOR_MARK_LOCALEDIR");
+    if (env != null && env != "") dirs.add(env);
+    dirs.add(VmConfig.LOCALEDIR);
+
+    string exe = "";
+    try {
+        exe = FileUtils.read_link("/proc/self/exe");
+    } catch (Error e) {
+        exe = "";
+    }
+    if (exe != "" && exe.has_prefix("/")) {
+        var bindir = GLib.Path.get_dirname(exe);
+        dirs.add(GLib.Path.build_filename(bindir, "po"));
+        dirs.add(GLib.Path.build_filename(GLib.Path.get_dirname(bindir), "share", "locale"));
+    }
+
+    foreach (var dir in dirs) {
+        foreach (var name in Intl.get_language_names()) {
+            var lang = name;
+            int cut = lang.index_of_char('.');
+            if (cut > 0) lang = lang.substring(0, cut);
+            cut = lang.index_of_char('@');
+            if (cut > 0) lang = lang.substring(0, cut);
+            var mo = GLib.Path.build_filename(dir, lang, "LC_MESSAGES",
+                                              VmConfig.GETTEXT_PACKAGE + ".mo");
+            if (FileUtils.test(mo, FileTest.IS_REGULAR)) return dir;
+        }
+    }
+
+    return VmConfig.LOCALEDIR;
+}
+
 private bool is_generic_family(string? family) {
     if (family == null) return true;
     return family == "Sans" || family == "sans" ||
@@ -706,7 +751,7 @@ public class MarkCanvas : DrawingArea {
         modified.emit();
         selection_changed.emit();
         queue_draw();
-        status_changed.emit("已删除选中对象");
+        status_changed.emit(tr("已删除选中对象"));
     }
 
     public void cancel_draft() {
@@ -755,7 +800,7 @@ public class MarkCanvas : DrawingArea {
         reset_view();
         selection_changed.emit();
         queue_draw();
-        status_changed.emit("已打开图片：%s".printf(path));
+        status_changed.emit(tr("已打开图片：%s").printf(path));
     }
 
     public void export_png(File file) throws Error {
@@ -763,7 +808,7 @@ public class MarkCanvas : DrawingArea {
         var cr = new Cairo.Context(surface);
         render_document(cr);
         surface.write_to_png(file.get_path());
-        status_changed.emit("PNG 已导出：%s".printf(file.get_path()));
+        status_changed.emit(tr("PNG 已导出：%s").printf(file.get_path()));
     }
 
     public void save_project(File file) throws Error {
@@ -799,7 +844,7 @@ public class MarkCanvas : DrawingArea {
         }
 
         kf.save_to_file(file.get_path());
-        status_changed.emit("工程已保存：%s".printf(file.get_path()));
+        status_changed.emit(tr("工程已保存：%s").printf(file.get_path()));
     }
 
     public void load_project(File file) throws Error {
@@ -854,7 +899,7 @@ public class MarkCanvas : DrawingArea {
         draft = null;
         queue_draw();
         selection_changed.emit();
-        status_changed.emit("工程已打开：%s".printf(file.get_path()));
+        status_changed.emit(tr("工程已打开：%s").printf(file.get_path()));
     }
 
     private void on_draw(DrawingArea area, Cairo.Context cr, int w, int h) {
@@ -1126,7 +1171,7 @@ public class MarkCanvas : DrawingArea {
             if (n_press > 1) return;
             int seq = next_sequence_number();
             if (seq == 0) {
-                status_changed.emit("序号最多 9 个（❶–❾），请先删除部分序号后再添加");
+                status_changed.emit(tr("序号最多 9 个（❶–❾），请先删除部分序号后再添加"));
                 queue_draw();
                 return;
             }
@@ -1142,7 +1187,7 @@ public class MarkCanvas : DrawingArea {
             next_items += item;
             items = next_items;
             finish_placement(item);
-            status_changed.emit("已放置序号 %s，已切回选择工具".printf(item.text));
+            status_changed.emit(tr("已放置序号 %s，已切回选择工具").printf(item.text));
             return;
         }
 
@@ -1213,7 +1258,7 @@ public class MarkCanvas : DrawingArea {
             resizing = false;
             resize_handle = -1;
             set_cursor_from_name(null);
-            status_changed.emit("已调整图形大小");
+            status_changed.emit(tr("已调整图形大小"));
             queue_draw();
             return;
         }
@@ -1377,22 +1422,22 @@ public class MarkWindow : ApplicationWindow {
         var header = new HeaderBar();
 
         var open_image = new Button.from_icon_name("image-x-generic-symbolic");
-        open_image.set_tooltip_text("打开图片");
+        open_image.set_tooltip_text(tr("打开图片"));
         open_image.clicked.connect(open_image_dialog);
         header.pack_start(open_image);
 
         var open_project = new Button.from_icon_name("document-open-symbolic");
-        open_project.set_tooltip_text("打开工程");
+        open_project.set_tooltip_text(tr("打开工程"));
         open_project.clicked.connect(open_project_dialog);
         header.pack_start(open_project);
 
         var save_project = new Button.from_icon_name("document-save-symbolic");
-        save_project.set_tooltip_text("保存工程");
+        save_project.set_tooltip_text(tr("保存工程"));
         save_project.clicked.connect(save_project_dialog);
         header.pack_start(save_project);
 
         var export_png = new Button.from_icon_name("document-save-as-symbolic");
-        export_png.set_tooltip_text("导出 PNG");
+        export_png.set_tooltip_text(tr("导出 PNG"));
         export_png.clicked.connect(export_png_dialog);
         header.pack_end(export_png);
 
@@ -1408,13 +1453,13 @@ public class MarkWindow : ApplicationWindow {
         tool_box.margin_bottom = 8;
         body.append(tool_box);
 
-        add_tool_button(Tool.SELECT, "选择");
-        add_tool_button(Tool.RECT, "矩形");
-        add_tool_button(Tool.ELLIPSE, "椭圆");
-        add_tool_button(Tool.LINE, "直线");
-        add_tool_button(Tool.ARROW, "箭头");
-        add_tool_button(Tool.TEXT, "文字");
-        add_tool_button(Tool.NUMBER, "序号");
+        add_tool_button(Tool.SELECT, tr("选择"));
+        add_tool_button(Tool.RECT, tr("矩形"));
+        add_tool_button(Tool.ELLIPSE, tr("椭圆"));
+        add_tool_button(Tool.LINE, tr("直线"));
+        add_tool_button(Tool.ARROW, tr("箭头"));
+        add_tool_button(Tool.TEXT, tr("文字"));
+        add_tool_button(Tool.NUMBER, tr("序号"));
 
         tool_box.append(new Separator(Orientation.HORIZONTAL));
         build_zoom_box(tool_box);
@@ -1500,7 +1545,7 @@ public class MarkWindow : ApplicationWindow {
         alpha_row.margin_end = 8;
         alpha_row.margin_top = 4;
         alpha_row.margin_bottom = 8;
-        alpha_row.append(new Label("不透明度"));
+        alpha_row.append(new Label(tr("不透明度")));
         alpha_row.append(fill_alpha_scale);
         alpha_row.append(fill_alpha_spin);
         alpha_row.append(new Label("%"));
@@ -1523,59 +1568,59 @@ public class MarkWindow : ApplicationWindow {
         fill_button.set_child(fill_swatch);
         fill_button.width_request = 112;
         fill_button.hexpand = false;
-        fill_button.set_tooltip_text("填充色（可调不透明度）");
+        fill_button.set_tooltip_text(tr("填充色（可调不透明度）"));
         fill_button.clicked.connect(() => open_fill_popover());
 
         fill_popover.set_parent(fill_button);
         fill_alpha_scale.value_changed.connect(() => on_fill_alpha(fill_alpha_scale.get_value()));
         fill_alpha_spin.value_changed.connect(() => on_fill_alpha(fill_alpha_spin.value));
 
-        fill_label = add_inline_prop_row(props, "填充色", fill_button, true);
+        fill_label = add_inline_prop_row(props, tr("填充色"), fill_button, true);
 
         stroke_button = new ColorButton();
         stroke_button.use_alpha = true;
         stroke_button.width_request = 112;
         stroke_button.hexpand = false;
         stroke_button.color_set.connect(() => apply_stroke());
-        add_inline_prop_row(props, "描边色", stroke_button, true);
+        add_inline_prop_row(props, tr("描边色"), stroke_button, true);
 
         width_scale = make_prop_scale(1, 30, 5);
         width_scale.value_changed.connect(() => apply_width());
-        add_inline_prop_row(props, "线宽", width_scale, false);
+        add_inline_prop_row(props, tr("线宽"), width_scale, false);
 
         corner_scale = make_prop_scale(0, 9, 2);
-        corner_scale.set_tooltip_text("方框圆角档位（0–9，0 为直角，内部圆角半径 = 档位 × 10 像素）");
+        corner_scale.set_tooltip_text(tr("方框圆角档位（0–9，0 为直角，内部圆角半径 = 档位 × 10 像素）"));
         corner_scale.value_changed.connect(() => apply_corner_radius());
-        corner_label = add_inline_prop_row(props, "圆角", corner_scale, false);
+        corner_label = add_inline_prop_row(props, tr("圆角"), corner_scale, false);
 
         shadow_check = new CheckButton();
-        shadow_check.set_tooltip_text("启用阴影");
+        shadow_check.set_tooltip_text(tr("启用阴影"));
         shadow_check.toggled.connect(() => apply_shadow());
-        add_inline_prop_row(props, "阴影", shadow_check, false);
+        add_inline_prop_row(props, tr("阴影"), shadow_check, false);
 
         shadow_dx_scale = make_prop_scale(-SHADOW_MAX_OFFSET, SHADOW_MAX_OFFSET, 2);
-        shadow_dx_scale.set_tooltip_text("阴影偏移 X");
+        shadow_dx_scale.set_tooltip_text(tr("阴影偏移 X"));
         shadow_dx_scale.value_changed.connect(() => apply_shadow());
         shadow_dy_scale = make_prop_scale(-SHADOW_MAX_OFFSET, SHADOW_MAX_OFFSET, 2);
-        shadow_dy_scale.set_tooltip_text("阴影偏移 Y");
+        shadow_dy_scale.set_tooltip_text(tr("阴影偏移 Y"));
         shadow_dy_scale.value_changed.connect(() => apply_shadow());
 
-        var sx_label = add_inline_prop_row(props, "阴影 X", shadow_dx_scale, false);
-        sx_label.set_tooltip_text("阴影偏移 X");
-        var sy_label = add_inline_prop_row(props, "阴影 Y", shadow_dy_scale, false);
-        sy_label.set_tooltip_text("阴影偏移 Y");
+        var sx_label = add_inline_prop_row(props, tr("阴影 X"), shadow_dx_scale, false);
+        sx_label.set_tooltip_text(tr("阴影偏移 X"));
+        var sy_label = add_inline_prop_row(props, tr("阴影 Y"), shadow_dy_scale, false);
+        sy_label.set_tooltip_text(tr("阴影偏移 Y"));
 
         shadow_blur_scale = make_prop_scale(0, SHADOW_MAX_BLUR, 2);
-        shadow_blur_scale.set_tooltip_text("阴影模糊半径");
+        shadow_blur_scale.set_tooltip_text(tr("阴影模糊半径"));
         shadow_blur_scale.value_changed.connect(() => apply_shadow());
-        var sb_label = add_inline_prop_row(props, "模糊", shadow_blur_scale, false);
-        sb_label.set_tooltip_text("阴影模糊");
+        var sb_label = add_inline_prop_row(props, tr("模糊"), shadow_blur_scale, false);
+        sb_label.set_tooltip_text(tr("阴影模糊"));
 
         // 不再用 Gtk.FontButton：4.24 里它包着 FontDialogButton，打开的选择器里字体列表是空的
         // （实测 ListView model=0）。改成普通按钮 + Gtk.FontDialog.choose_font()，走系统选择器，
         // 列表能正常列出 250+ 个字体族。
         font_dialog = new FontDialog();
-        font_label = new Label("选择字体");
+        font_label = new Label(tr("选择字体"));
         font_label.ellipsize = EllipsizeMode.END;
         font_label.width_chars = 8;
         font_label.xalign = 0;
@@ -1583,7 +1628,7 @@ public class MarkWindow : ApplicationWindow {
         font_button = new Button();
         font_button.set_child(font_label);
         font_button.clicked.connect(() => pick_font());
-        props.append(new Label("字体"));
+        props.append(new Label(tr("字体")));
         props.append(font_button);
 
         // 多行输入：Entry 不允许换行，改用 TextView + ScrolledWindow，
@@ -1596,7 +1641,7 @@ public class MarkWindow : ApplicationWindow {
         text_scroll.set_policy(PolicyType.AUTOMATIC, PolicyType.AUTOMATIC);
         text_scroll.has_frame = true;
         text_scroll.height_request = 132;
-        props.append(new Label("文字内容"));
+        props.append(new Label(tr("文字内容")));
         props.append(text_scroll);
 
         // 必须在所有子控件 append 完之后再设定宽度：先设再 append 会触发 GTK 初始高度协商，
@@ -1607,7 +1652,7 @@ public class MarkWindow : ApplicationWindow {
     }
 
     private Widget build_status() {
-        status_label = new Label("准备就绪");
+        status_label = new Label(tr("准备就绪"));
         status_label.xalign = 0;
         status_label.margin_start = 8;
         status_label.margin_end = 8;
@@ -1762,7 +1807,7 @@ public class MarkWindow : ApplicationWindow {
 
     private void build_zoom_box(Box box) {
         var zoom_in = new Button.from_icon_name("zoom-in-symbolic");
-        zoom_in.set_tooltip_text("放大（滚轮上滚）");
+        zoom_in.set_tooltip_text(tr("放大（滚轮上滚）"));
         zoom_in.clicked.connect(() => {
             sync_tool_buttons(Tool.SELECT);
             canvas.zoom_by(1.25);
@@ -1771,11 +1816,11 @@ public class MarkWindow : ApplicationWindow {
 
         zoom_label = new Label("100%");
         zoom_label.add_css_class("dim-label");
-        zoom_label.set_tooltip_text("滚轮缩放，中键拖动平移");
+        zoom_label.set_tooltip_text(tr("滚轮缩放，中键拖动平移"));
         box.append(zoom_label);
 
         var zoom_out = new Button.from_icon_name("zoom-out-symbolic");
-        zoom_out.set_tooltip_text("缩小（滚轮下滚）");
+        zoom_out.set_tooltip_text(tr("缩小（滚轮下滚）"));
         zoom_out.clicked.connect(() => {
             sync_tool_buttons(Tool.SELECT);
             canvas.zoom_by(1.0 / 1.25);
@@ -1783,7 +1828,7 @@ public class MarkWindow : ApplicationWindow {
         box.append(zoom_out);
 
         var zoom_fit = new Button.from_icon_name("zoom-fit-best-symbolic");
-        zoom_fit.set_tooltip_text("适应窗口");
+        zoom_fit.set_tooltip_text(tr("适应窗口"));
         zoom_fit.clicked.connect(() => {
             sync_tool_buttons(Tool.SELECT);
             canvas.zoom_fit();
@@ -1791,7 +1836,7 @@ public class MarkWindow : ApplicationWindow {
         box.append(zoom_fit);
 
         var zoom_reset = new Button.from_icon_name("zoom-original-symbolic");
-        zoom_reset.set_tooltip_text("恢复 100%");
+        zoom_reset.set_tooltip_text(tr("恢复 100%"));
         zoom_reset.clicked.connect(() => {
             sync_tool_buttons(Tool.SELECT);
             canvas.zoom_reset();
@@ -2000,7 +2045,7 @@ public class MarkWindow : ApplicationWindow {
     private void update_font_label() {
         var item = canvas.selected_item();
         if (item == null || !item.is_text_like()) {
-            font_label.set_text("选择字体");
+            font_label.set_text(tr("选择字体"));
             return;
         }
         font_label.set_text(normalize_font(item.font_desc));
@@ -2057,20 +2102,20 @@ public class MarkWindow : ApplicationWindow {
 
     private FileFilter image_filter() {
         var filter = new FileFilter();
-        filter.name = "图片";
+        filter.name = tr("图片");
         filter.add_pixbuf_formats();
         return filter;
     }
 
     private FileFilter project_filter() {
         var filter = new FileFilter();
-        filter.name = "Vector Mark 工程";
+        filter.name = tr("Vector Mark 工程");
         filter.add_pattern("*.vmark");
         return filter;
     }
 
     private void open_image_dialog() {
-        var dialog = new FileChooserNative("打开图片", this, FileChooserAction.OPEN, "打开", "取消");
+        var dialog = new FileChooserNative(tr("打开图片"), this, FileChooserAction.OPEN, tr("打开"), tr("取消"));
         dialog.set_filter(image_filter());
         dialog.response.connect((response_id) => {
             if (response_id == ResponseType.ACCEPT || response_id == ResponseType.OK) {
@@ -2081,7 +2126,7 @@ public class MarkWindow : ApplicationWindow {
                         current_project_file = null;
                         mark_clean();
                     } catch (Error e) {
-                        set_status("打开图片失败：%s".printf(e.message));
+                        set_status(tr("打开图片失败：%s").printf(e.message));
                     }
                 }
             }
@@ -2091,7 +2136,7 @@ public class MarkWindow : ApplicationWindow {
     }
 
     private void open_project_dialog() {
-        var dialog = new FileChooserNative("打开工程", this, FileChooserAction.OPEN, "打开", "取消");
+        var dialog = new FileChooserNative(tr("打开工程"), this, FileChooserAction.OPEN, tr("打开"), tr("取消"));
         dialog.set_filter(project_filter());
         dialog.response.connect((response_id) => {
             if (response_id == ResponseType.ACCEPT || response_id == ResponseType.OK) {
@@ -2102,7 +2147,7 @@ public class MarkWindow : ApplicationWindow {
                         current_project_file = file;
                         mark_clean();
                     } catch (Error e) {
-                        set_status("打开工程失败：%s".printf(e.message));
+                        set_status(tr("打开工程失败：%s").printf(e.message));
                     }
                 }
             }
@@ -2131,9 +2176,9 @@ public class MarkWindow : ApplicationWindow {
         if (allow_close || !unsaved_changes) return false;
         if (!close_prompt_open) {
             close_prompt_open = true;
-            var dlg = new Gtk.AlertDialog("%s", "保存更改？");
-            dlg.detail = "当前工程有尚未保存的修改，退出前要先保存吗？";
-            dlg.buttons = { "取消", "不保存", "保存" };
+            var dlg = new Gtk.AlertDialog("%s", tr("保存更改？"));
+            dlg.detail = tr("当前工程有尚未保存的修改，退出前要先保存吗？");
+            dlg.buttons = { tr("取消"), tr("不保存"), tr("保存") };
             dlg.cancel_button = 0;  // Esc / 点关闭图标 = 取消退出，留在窗口
             dlg.default_button = 2; // Enter = 默认保存
             dlg.modal = true;
@@ -2169,10 +2214,10 @@ public class MarkWindow : ApplicationWindow {
             mark_clean();
             return true;
         } catch (Error e) {
-            set_status("保存工程失败：%s".printf(e.message));
-            var err = new Gtk.AlertDialog("%s", "保存工程失败");
+            set_status(tr("保存工程失败：%s").printf(e.message));
+            var err = new Gtk.AlertDialog("%s", tr("保存工程失败"));
             err.detail = e.message;
-            err.buttons = { "确定" };
+            err.buttons = { tr("确定") };
             err.cancel_button = 0;
             err.default_button = 0;
             err.show(this);
@@ -2197,7 +2242,7 @@ public class MarkWindow : ApplicationWindow {
             }
             return;
         }
-        var dialog = new FileChooserNative("保存工程", this, FileChooserAction.SAVE, "保存", "取消");
+        var dialog = new FileChooserNative(tr("保存工程"), this, FileChooserAction.SAVE, tr("保存"), tr("取消"));
         dialog.set_filter(project_filter());
         dialog.set_current_name("mark.vmark");
         dialog.response.connect((response_id) => {
@@ -2216,7 +2261,7 @@ public class MarkWindow : ApplicationWindow {
     }
 
     private void save_project_dialog() {
-        var dialog = new FileChooserNative("保存工程", this, FileChooserAction.SAVE, "保存", "取消");
+        var dialog = new FileChooserNative(tr("保存工程"), this, FileChooserAction.SAVE, tr("保存"), tr("取消"));
         dialog.set_filter(project_filter());
         dialog.set_current_name("mark.vmark");
         dialog.response.connect((response_id) => {
@@ -2232,9 +2277,9 @@ public class MarkWindow : ApplicationWindow {
     }
 
     private void export_png_dialog() {
-        var dialog = new FileChooserNative("导出 PNG", this, FileChooserAction.SAVE, "导出", "取消");
+        var dialog = new FileChooserNative(tr("导出 PNG"), this, FileChooserAction.SAVE, tr("导出"), tr("取消"));
         var png_filter = new FileFilter();
-        png_filter.name = "PNG 图片";
+        png_filter.name = tr("PNG 图片");
         png_filter.add_pattern("*.png");
         dialog.set_filter(png_filter);
         dialog.set_current_name("mark.png");
@@ -2245,7 +2290,7 @@ public class MarkWindow : ApplicationWindow {
                     try {
                         canvas.export_png(file);
                     } catch (Error e) {
-                        set_status("导出 PNG 失败：%s".printf(e.message));
+                        set_status(tr("导出 PNG 失败：%s").printf(e.message));
                     }
                 }
             }
@@ -2263,7 +2308,7 @@ public class MarkWindow : ApplicationWindow {
                 current_project_file = file;
                 mark_clean();
             } catch (Error e) {
-                set_status("打开工程失败：%s".printf(e.message));
+                set_status(tr("打开工程失败：%s").printf(e.message));
             }
             return;
         }
@@ -2282,7 +2327,7 @@ public class MarkWindow : ApplicationWindow {
             current_project_file = file;
             mark_clean();
         } catch (Error e) {
-            set_status("无法打开文件：%s".printf(e.message));
+            set_status(tr("无法打开文件：%s").printf(e.message));
         }
     }
 }
@@ -2326,6 +2371,14 @@ private static void gdk_warning_filter(string? domain, LogLevelFlags levels, str
 
 public static int main(string[] args) {
     GLib.Log.set_handler("Gdk", LogLevelFlags.LEVEL_WARNING, gdk_warning_filter);
+
+    // 先按用户 locale 生效，再绑定翻译域（GTK 初始化时还会再设一次，无副作用）
+    GLib.Intl.setlocale(GLib.LocaleCategory.ALL, "");
+
+    // 绑定翻译域：mo 在 <localedir>/<lang>/LC_MESSAGES/vector-mark.mo
+    GLib.Intl.bindtextdomain(VmConfig.GETTEXT_PACKAGE, find_localedir());
+    GLib.Intl.bind_textdomain_codeset(VmConfig.GETTEXT_PACKAGE, "UTF-8");
+    GLib.Intl.textdomain(VmConfig.GETTEXT_PACKAGE);
 
     var app = new VectorMarkApplication();
     return app.run(args);

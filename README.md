@@ -38,6 +38,7 @@ Shutter 大概是 Linux 桌面上最顺手的一款截图工具。它 2008 年�
 | 按原图分辨率导出 PNG | ✅ |
 | 工程保存 / 打开（`.vmark`） | ✅ |
 | 命令行直接打开文件 | ✅ |
+| 界面语言：中文 / English / Français / Deutsch / 日本語 / 한국어（gettext） | ✅ |
 | 截图捕获（全屏/窗口/区域） | ❌ 目前只做标注，截图交给系统 |
 | 撤销 / 重做 | ❌ 尚未实现 |
 | 高亮、马赛克、模糊 | ❌ 尚未实现 |
@@ -63,6 +64,49 @@ Shutter 大概是 Linux 桌面上最顺手的一款截图工具。它 2008 年�
 | 适应窗口 | 左侧缩放区的按钮 |
 | 平移画布 | 按住鼠标中键拖动 |
 | 文字编辑 | 选中文字框后在右侧输入，或双击画布上的文字；文字与序号的线宽均不可修改 |
+
+## 多语言
+
+界面文案全部走 gettext：源码里的中文就是 msgid，其他语言的译文放在 `po/`。
+目前带 6 种语言：简体中文、英语、法语、德语、日语、韩语。
+
+| 语言 | 文件 | 说明 |
+| --- | --- | --- |
+| 简体中文 | `po/zh_CN.po` | 与 msgid 一致，作为基准 |
+| English | `po/en.po` | |
+| Français | `po/fr.po` | |
+| Deutsch | `po/de.po` | |
+| 日本語 | `po/ja.po` | |
+| 한국어 | `po/ko.po` | |
+
+界面语言跟随系统 locale，临时切换可以直接看效果：
+
+```bash
+LANG=de_DE.UTF-8 ./builddir/vector-mark 图片.png
+LANG=ja_JP.UTF-8 ./builddir/vector-mark 图片.png
+```
+
+程序按下面的顺序找翻译目录，命中第一个含有当前语言 `.mo` 的就用：
+
+1. 环境变量 `VECTOR_MARK_LOCALEDIR`
+2. 安装前缀里的 `share/locale`（RPM 装完就是 `/usr/share/locale`）
+3. **可执行文件旁边的 `po/`**——所以直接在 `builddir` 里跑也有译文，不必先安装
+4. `<bindir>/../share/locale`
+
+注意程序是单实例的（`Gtk.Application`）：已经开着窗口时再执行一次带 `LANG=` 的命令只会把旧窗口提到前面，
+语言不会变。换语言前先关掉现有窗口。
+
+编译时会自动把 `.po` 编成 `.mo`（前缀跟 `--prefix` 走，RPM 里就是 `/usr/share/locale`）：
+
+```bash
+meson compile -C builddir vector-mark-gmo   # 只生成 .mo
+ninja -C builddir vector-mark-pot           # 源码里 tr() 有新增文案时更新 po/vector-mark.pot
+ninja -C builddir vector-mark-update-po     # 把 pot 合并进各语言 .po
+sudo ninja -C builddir install              # 安装 .mo 到 <prefix>/share/locale/<lang>/LC_MESSAGES/
+```
+
+加一门新语言：写一个 `po/xx.po`（没有译文时 `msginit -i po/vector-mark.pot -o po/xx.po -l xx`），
+再把语言代号追加到 `po/LINGUAS`，重新 `meson setup --reconfigure builddir` 即可。
 
 ## 工程文件
 
@@ -99,7 +143,7 @@ shadow=true
 Fedora 上的依赖：
 
 ```bash
-sudo dnf install vala meson ninja-build gcc \
+sudo dnf install vala meson ninja-build gcc gettext \
     gtk4-devel cairo-devel gdk-pixbuf2-devel pango-devel
 ```
 
@@ -124,16 +168,16 @@ sudo ninja -C builddir install
 ```bash
 sudo dnf install rpm-build rpmdevtools desktop-file-utils
 rpmdev-setuptree
-tar czf ~/rpmbuild/SOURCES/vector-mark-0.2.0.tar.gz \
+tar czf ~/rpmbuild/SOURCES/vector-mark-0.3.0.tar.gz \
     --exclude=builddir --exclude=.git --exclude='*.rpm' \
-    --transform 's,^,vector-mark-0.2.0/,' *
+    --transform 's,^,vector-mark-0.3.0/,' *
 rpmbuild -ba vector-mark.spec
 ```
 
 产物在 `~/rpmbuild/RPMS/x86_64/`，安装：
 
 ```bash
-sudo dnf install ~/rpmbuild/RPMS/x86_64/vector-mark-0.2.0-1.*.rpm
+sudo dnf install ~/rpmbuild/RPMS/x86_64/vector-mark-0.3.0-1.*.rpm
 ```
 
 安装后应用菜单里会出现 **Vector Mark**，也可以直接命令行运行 `vector-mark`。
@@ -143,7 +187,7 @@ sudo dnf install ~/rpmbuild/RPMS/x86_64/vector-mark-0.2.0-1.*.rpm
 最新 RPM 在 [Releases](https://github.com/eexpress/vector-mark/releases/latest) 页，仓库根目录也放了一份同名的预编译包。一条命令装好：
 
 ```bash
-sudo dnf install https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark-0.2.0-1.fc45.x86_64.rpm
+sudo dnf install https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark-0.3.0-1.fc45.x86_64.rpm
 ```
 
 目前只打包了 Fedora 45 x86_64 的 RPM；其他发行版请按上面的方式从源码编译。
@@ -155,6 +199,7 @@ sudo dnf install https://github.com/eexpress/vector-mark/releases/latest/downloa
 - Vala 0.56 / GTK 4.24 / Cairo / Pango / GdkPixbuf
 - 渲染全部走 Cairo：图形是对象，导出时按文档原始尺寸重绘，不依赖屏幕分辨率
 - 阴影用离屏 A8 蒙版 + 两次 box blur 近似高斯，避免大半径时卡顿
+- 界面文案走 gettext（`tr()` 包装，`po/` 六种语言），构建时编译成 `.mo`
 - 许可证：GPL-3.0（与 Shutter 相同）
 
 ## 致谢
