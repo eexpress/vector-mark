@@ -9,4 +9,4 @@ Categories=Graphics;2DGraphics;
 Keywords=annotate;screenshot;arrow;text;标注;截图;
 StartupNotify=true
 StartupWMClass=vector.mark
-MimeType=image/png;image/jpeg;image/webp;image/tiff;image/bmp;
+MimeType=image/png;image/jpeg;image/webp;image/tiff;image/bmp;application/x-vmark;

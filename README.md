@@ -28,8 +28,8 @@ Shutter 大概是 Linux 桌面上最顺手的一款截图工具。它 2008 年�
 | 功能 | 状态 |
 | --- | --- |
 | 打开图片（PNG/JPEG/WebP 等所有 GdkPixbuf 支持的格式） | ✅ |
-| 矩形、椭圆、直线、箭头、文字 | ✅ |
-| 选中、拖动、删除、Esc 取消 | ✅ |
+| 矩形、椭圆、直线、箭头、文字、序号（❶–❾） | ✅ |
+| 选中、拖动、删除、Esc 取消草稿 | ✅ |
 | 描边色 / 填充色（带 Alpha、可调不透明度） | ✅ |
 | 线宽 | ✅ |
 | 图形阴影（偏移 X/Y + 模糊） | ✅ |
@@ -40,7 +40,7 @@ Shutter 大概是 Linux 桌面上最顺手的一款截图工具。它 2008 年�
 | 命令行直接打开文件 | ✅ |
 | 截图捕获（全屏/窗口/区域） | ❌ 目前只做标注，截图交给系统 |
 | 撤销 / 重做 | ❌ 尚未实现 |
-| 高亮、马赛克、模糊、序号气泡 | ❌ 尚未实现 |
+| 高亮、马赛克、模糊 | ❌ 尚未实现 |
 | 上传图床、插件 | ❌ 不打算做 |
 
 ## 操作方式
@@ -49,13 +49,20 @@ Shutter 大概是 Linux 桌面上最顺手的一款截图工具。它 2008 年�
 | --- | --- |
 | 选择工具 | 左侧工具栏，或点击图形 |
 | 移动图形 | 用「选择」工具拖动 |
+| 调整大小 | 选中非文字图形后，拖动虚框手柄（矩形/椭圆 8 个方柄；直线/箭头 2 个端点圆柄）；文字与序号不支持 |
+| 序号工具 | 在文字工具下方点击「❶」图标后单击画布放置一个序号并立即切回「选择」，自动从 ❶ 递增到 ❾（最多 9 个）；中间删除某序号后优先补最小缺号；字体、描边色与阴影继承文字样式，线宽不可改 |
+| 完成放置自动切换 | 矩形/椭圆/直线/箭头/文字/序号完成一次放置后都立即切回「选择」工具并保持新对象选中 |
+| 选中的保持与取消 | 默认选择工具；放置完成后自动回到「选择」并保持新对象选中，可直接调手柄缩放；此时点击左侧其它绘制/文字/序号工具会取消选中（隐藏虚框与调整手柄）；滚轮缩放、点击缩放按钮、拖手柄或点「选择」本身均保留选中；点击画布空白区域或删除对象也会取消 |
+| 方框圆角 | 选中矩形后拖动右侧「圆角」滑块（0–9 档，步进 1，默认档位 2；内部圆角半径 = 档位 × 10，即 0–90 像素，0 为直角），边框与阴影同步变圆角并随工程保存 |
+| 右侧属性栏 | 标签与控件左右并列排列；填充色与描边色按钮外框同宽对齐，线宽、圆角、阴影 X/Y 和模糊统一使用滑块调节，所有滑块步进均为 1 |
 | 删除 | `Delete` / `BackSpace` |
-| 取消当前绘制、取消选择 | `Esc` |
+| 取消未完成的草稿 | `Esc`（保留已有选中；点空白区域才取消选中） |
+| 未保存退出提示 | 新增/移动/手柄缩放/删除对象、改文字与颜色/线宽/圆角/阴影/字体后未保存工程，标题栏会出现 `*`；关闭窗口或 `Ctrl+Q` 时弹出 GTK4 标准 `AlertDialog`（「取消 / 不保存 / 保存」三按钮，Enter 默认保存、Esc 取消退出）。选「保存」后已有路径直接写回并退出，无路径则弹保存对话框，保存失败或取消保存则留在窗口。`Ctrl+S` 保存工程；刚打开图片或工程未做任何修改时退出不弹提示 |
 | 放大 / 缩小 | 滚轮，或 `Ctrl` + `+` / `-` |
 | 恢复 100% | `Ctrl` + `0`，或工具栏按钮 |
 | 适应窗口 | 左侧缩放区的按钮 |
 | 平移画布 | 按住鼠标中键拖动 |
-| 文字编辑 | 选中文字框后在右侧输入，或双击画布上的文字 |
+| 文字编辑 | 选中文字框后在右侧输入，或双击画布上的文字；文字与序号的线宽均不可修改 |
 
 ## 工程文件
 
@@ -117,16 +124,16 @@ sudo ninja -C builddir install
 ```bash
 sudo dnf install rpm-build rpmdevtools desktop-file-utils
 rpmdev-setuptree
-tar czf ~/rpmbuild/SOURCES/vector-mark-0.1.0.tar.gz \
+tar czf ~/rpmbuild/SOURCES/vector-mark-0.2.0.tar.gz \
     --exclude=builddir --exclude=.git --exclude='*.rpm' \
-    --transform 's,^,vector-mark-0.1.0/,' *
+    --transform 's,^,vector-mark-0.2.0/,' *
 rpmbuild -ba vector-mark.spec
 ```
 
 产物在 `~/rpmbuild/RPMS/x86_64/`，安装：
 
 ```bash
-sudo dnf install ~/rpmbuild/RPMS/x86_64/vector-mark-0.1.0-1.*.rpm
+sudo dnf install ~/rpmbuild/RPMS/x86_64/vector-mark-0.2.0-1.*.rpm
 ```
 
 安装后应用菜单里会出现 **Vector Mark**，也可以直接命令行运行 `vector-mark`。
@@ -136,7 +143,7 @@ sudo dnf install ~/rpmbuild/RPMS/x86_64/vector-mark-0.1.0-1.*.rpm
 最新 RPM 在 [Releases](https://github.com/eexpress/vector-mark/releases/latest) 页，仓库根目录也放了一份同名的预编译包。一条命令装好：
 
 ```bash
-sudo dnf install https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark-0.1.0-1.fc45.x86_64.rpm
+sudo dnf install https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark-0.2.0-1.fc45.x86_64.rpm
 ```
 
 目前只打包了 Fedora 45 x86_64 的 RPM；其他发行版请按上面的方式从源码编译。

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-vmark">
+    <comment>Vector Mark 工程文件</comment>
+    <comment xml:lang="en">Vector Mark project</comment>
+    <sub-class-of type="text/plain"/>
+    <icon name="vector-mark"/>
+    <glob pattern="*.vmark"/>
+  </mime-type>
+</mime-info>

@@ -1,7 +1,7 @@
 %define debug_package %{nil}
 
 Name:           vector-mark
-Version:        0.1.0
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        GTK4 vector annotation tool for screenshots, inspired by Shutter
 
@@ -51,7 +51,17 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/vector-mark.desktop
 %{_datadir}/applications/vector-mark.desktop
 %{_datadir}/icons/hicolor/scalable/apps/vector-mark.svg
 %{_datadir}/metainfo/vector-mark.metainfo.xml
+%{_datadir}/mime/packages/vector-mark-mime.xml
 
 %changelog
+* Fri Dec 25 2026 eexpress <eexpress@users.noreply.github.com> - 0.2.0-1
+- Add auto-increment sequence marker tool and non-text shape resize handles
+- Auto-switch to select tool after placing any item; keep selection across tool switches
+- Add rounded-corner slider for rectangles and compact inline property rows
+- Align color buttons to equal outer width; use sliders for line width and shadow offsets/blur
+- Snap all sliders to step 1; corner slider uses 0-9 steps (default 2) mapped to 0-90 px radius
+- Prompt with GTK4 AlertDialog for unsaved changes on close (Save / Discard / Cancel, Ctrl+S / Ctrl+Q)
+- Register application/x-vmark MIME type and .vmark file association in desktop entry
+
 * Wed Dec 23 2026 eexpress <eexpress@users.noreply.github.com> - 0.1.0-1
 - Initial package

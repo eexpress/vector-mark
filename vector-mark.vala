@@ -12,6 +12,7 @@ public enum Tool {
     LINE,
     ARROW,
     TEXT,
+    NUMBER,
 }
 
 // Pango 只认可真实字体族，“Sans/Serif/Monospace”这类只是 fontconfig 的虚拟别名，
@@ -107,6 +108,7 @@ public class MarkItem : Object {
     public RGBA stroke;
     public RGBA fill;
     public double line_width;
+    public double corner_radius = 20; // 默认圆角档位 2（内部半径 20）
     public string font_desc;
     public string text;
     public bool selected;
@@ -132,6 +134,11 @@ public class MarkItem : Object {
 
     public bool is_line_like() {
         return type == "line" || type == "arrow";
+    }
+
+    // 普通文字与自动序号都属于文字类：走 Pango 排版，不可改线宽、不出缩放手柄
+    public bool is_text_like() {
+        return type == "text" || type == "number";
     }
 
     public void set_bounds_from_press(double sx, double sy, double cx, double cy) {
@@ -196,7 +203,7 @@ public class MarkItem : Object {
     }
 
     public void measure_text(Widget owner) {
-        if (type != "text") return;
+        if (!is_text_like()) return;
         var layout = owner.create_pango_layout(repair_text(text));
         layout.set_font_description(FontDescription.from_string(normalize_font(font_desc)));
         int tw = 0;
@@ -262,7 +269,7 @@ public class MarkItem : Object {
             by = Math.fmin(y1, y2) - hl;
             bw = Math.fabs(x2 - x1) + hl * 2;
             bh = Math.fabs(y2 - y1) + hl * 2;
-        } else if (type == "text") {
+        } else if (is_text_like()) {
             var layout = owner.create_pango_layout(repair_text(text));
             layout.set_font_description(FontDescription.from_string(normalize_font(font_desc)));
             Pango.Rectangle ink;
@@ -346,7 +353,7 @@ public class MarkItem : Object {
         if (type == "rect") {
             // 面型的阴影画在“边框”上（沿描边路径 stroke），不跟着填充区域走
             cr.set_line_width(line_width);
-            cr.rectangle(x, y, w, h);
+            append_rect_path(cr);
             cr.stroke();
         } else if (type == "ellipse") {
             double rx = w / 2;
@@ -369,7 +376,7 @@ public class MarkItem : Object {
             // 漏设就会退回 cairo 默认 2.0，画出细杆 + 短箭头 + 杆越过箭头的“第二支箭”。
             cr.set_line_width(line_width);
             draw_arrow(cr, x1, y1, x2, y2);
-        } else if (type == "text") {
+        } else if (is_text_like()) {
             var layout = owner.create_pango_layout(repair_text(text));
             layout.set_font_description(FontDescription.from_string(normalize_font(font_desc)));
             cr.move_to(x, y);
@@ -384,7 +391,7 @@ public class MarkItem : Object {
 
         if (type == "rect") {
             cr.set_source_rgba(fill.red, fill.green, fill.blue, fill.alpha);
-            cr.rectangle(x, y, w, h);
+            append_rect_path(cr);
             cr.fill_preserve();
             cr.set_source_rgba(stroke.red, stroke.green, stroke.blue, stroke.alpha);
             cr.stroke();
@@ -406,7 +413,7 @@ public class MarkItem : Object {
             cr.stroke();
         } else if (type == "arrow") {
             draw_arrow(cr, x1, y1, x2, y2);
-        } else if (type == "text") {
+        } else if (is_text_like()) {
             var layout = owner.create_pango_layout(repair_text(text));
             layout.set_font_description(FontDescription.from_string(normalize_font(font_desc)));
             cr.move_to(x, y);
@@ -414,6 +421,30 @@ public class MarkItem : Object {
         }
 
         cr.restore();
+    }
+
+    // 圆角路径：半径限制在 [0, min(w,h)/2]，0 时退化为普通矩形；阴影与本体共用同一路径
+    private void append_rect_path(Cairo.Context cr) {
+        double r = corner_radius;
+        if (r < 0) r = 0;
+        if (r > w / 2.0) r = w / 2.0;
+        if (r > h / 2.0) r = h / 2.0;
+        if (r < 0.01) {
+            cr.rectangle(x, y, w, h);
+            return;
+        }
+
+        double left = x;
+        double top = y;
+        double right = x + w;
+        double bottom = y + h;
+        cr.move_to(left + r, top);
+        cr.line_to(right - r, top);
+        cr.arc(right - r, top + r, r, -Math.PI / 2.0, 0);
+        cr.arc(right - r, bottom - r, r, 0, Math.PI / 2.0);
+        cr.arc(left + r, bottom - r, r, Math.PI / 2.0, Math.PI);
+        cr.arc(left + r, top + r, r, Math.PI, 1.5 * Math.PI);
+        cr.close_path();
     }
 
     // 箭杆用平头收在箭头内部，箭头画成实心三角形，保证箭尖是锐的（圆头粗线会盖掉尖）
@@ -448,10 +479,12 @@ public class MarkItem : Object {
 
 public class MarkCanvas : DrawingArea {
     public signal void selection_changed();
+    public signal void tool_changed(Tool tool);
     public signal void status_changed(string text);
     public signal void edit_text_requested();
     public signal void item_created(MarkItem item);
     public signal void zoom_changed(double value);
+    public signal void modified(); // 画布内容被用户修改（非选择/缩放/加载）时发出
 
     public MarkItem[] items = {};
     public Pixbuf? background = null;
@@ -480,6 +513,23 @@ public class MarkCanvas : DrawingArea {
     private double pan_origin_h = 0;
     private double pan_origin_v = 0;
 
+    // 非文字图形的缩放手柄状态（控件坐标命中，文档坐标计算尺寸）
+    private const double HANDLE_HALF = 4.5;
+    private const double HANDLE_HIT = 9.0;
+    private const double MIN_SHAPE_SIZE = 5.0;
+    private bool resizing = false;
+    private int resize_handle = -1;
+    private double resize_orig_x = 0;
+    private double resize_orig_y = 0;
+    private double resize_orig_w = 0;
+    private double resize_orig_h = 0;
+    private double resize_orig_x1 = 0;
+    private double resize_orig_y1 = 0;
+    private double resize_orig_x2 = 0;
+    private double resize_orig_y2 = 0;
+    private double resize_press_x = 0;
+    private double resize_press_y = 0;
+
     public MarkCanvas() {
         set_focusable(true);
         hexpand = true;
@@ -499,6 +549,10 @@ public class MarkCanvas : DrawingArea {
             pointer_valid = true;
         });
         motion.motion.connect(on_motion);
+        motion.leave.connect(() => {
+            pointer_valid = false;
+            if (!resizing) set_cursor_from_name(null);
+        });
         add_controller(motion);
 
         var wheel = new EventControllerScroll(EventControllerScrollFlags.VERTICAL);
@@ -649,6 +703,7 @@ public class MarkCanvas : DrawingArea {
         }
         if (!removed) return;
         items = next;
+        modified.emit();
         selection_changed.emit();
         queue_draw();
         status_changed.emit("已删除选中对象");
@@ -658,6 +713,37 @@ public class MarkCanvas : DrawingArea {
         if (draft == null) return;
         draft = null;
         queue_draw();
+    }
+
+    // 序号字符：❶–❾，与数字 1–9 一一对应
+    public static string sequence_text_for(int n) {
+        switch (n) {
+            case 1: return "❶";
+            case 2: return "❷";
+            case 3: return "❸";
+            case 4: return "❹";
+            case 5: return "❺";
+            case 6: return "❻";
+            case 7: return "❼";
+            case 8: return "❽";
+            case 9: return "❾";
+            default: return "";
+        }
+    }
+
+    // 取当前 1..9 中最小的未占用序号：删除中间的某个序号后，下一次自然从该缺号补齐
+    public int next_sequence_number() {
+        bool[] used = new bool[10];
+        foreach (var item in items) {
+            if (item.type != "number") continue;
+            for (int n = 1; n <= 9; n++) {
+                if (item.text == sequence_text_for(n)) used[n] = true;
+            }
+        }
+        for (int n = 1; n <= 9; n++) {
+            if (!used[n]) return n;
+        }
+        return 0;
     }
 
     public void load_background(File file) throws Error {
@@ -703,6 +789,7 @@ public class MarkCanvas : DrawingArea {
             kf.set_string(section, "stroke", item.stroke.to_string());
             kf.set_string(section, "fill", item.fill.to_string());
             kf.set_double(section, "line_width", item.line_width);
+            kf.set_double(section, "corner_radius", item.corner_radius);
             kf.set_boolean(section, "shadow", item.shadow);
             kf.set_double(section, "shadow_dx", item.shadow_dx);
             kf.set_double(section, "shadow_dy", item.shadow_dy);
@@ -753,6 +840,7 @@ public class MarkCanvas : DrawingArea {
             item.stroke.parse(kf.get_string(section, "stroke"));
             item.fill.parse(kf.get_string(section, "fill"));
             item.line_width = kf.get_double(section, "line_width");
+            if (kf.has_key(section, "corner_radius")) item.corner_radius = kf.get_double(section, "corner_radius");
             if (kf.has_key(section, "shadow")) item.shadow = kf.get_boolean(section, "shadow");
             if (kf.has_key(section, "shadow_dx")) item.shadow_dx = kf.get_double(section, "shadow_dx");
             if (kf.has_key(section, "shadow_dy")) item.shadow_dy = kf.get_double(section, "shadow_dy");
@@ -827,11 +915,135 @@ public class MarkCanvas : DrawingArea {
         foreach (var item in items) {
             if (!item.selected) continue;
             var b = item.bounds();
-            cr.rectangle(b[0] * zoom + pan_x - 4, b[1] * zoom + pan_y - 4,
-                         b[2] * zoom + 8, b[3] * zoom + 8);
+            double sx = b[0] * zoom + pan_x - 4;
+            double sy = b[1] * zoom + pan_y - 4;
+            double sw = b[2] * zoom + 8;
+            double sh = b[3] * zoom + 8;
+            cr.rectangle(sx, sy, sw, sh);
             cr.stroke();
+
+            // 文字和序号只保留虚框，不提供缩放手柄
+            if (item.is_text_like()) continue;
+            cr.set_dash(null, 0);
+            if (item.is_line_like()) {
+                // 直线/箭头用两端圆点调整端点位置，避免水平/垂直线手柄重叠
+                double ex1 = item.x1 * zoom + pan_x;
+                double ey1 = item.y1 * zoom + pan_y;
+                double ex2 = item.x2 * zoom + pan_x;
+                double ey2 = item.y2 * zoom + pan_y;
+                draw_circle_handle(cr, ex1, ey1);
+                draw_circle_handle(cr, ex2, ey2);
+            } else {
+                double[] hx = { sx, sx + sw / 2.0, sx + sw, sx + sw, sx + sw, sx + sw / 2.0, sx, sx };
+                double[] hy = { sy, sy, sy, sy + sh / 2.0, sy + sh, sy + sh, sy + sh, sy + sh / 2.0 };
+                for (int i = 0; i < 8; i++) {
+                    draw_square_handle(cr, hx[i], hy[i]);
+                }
+            }
+            // 恢复虚线样式，供后续选中项继续绘制
+            cr.set_dash(dash, 0);
         }
         cr.restore();
+    }
+
+    private void draw_square_handle(Cairo.Context cr, double cx, double cy) {
+        cr.set_source_rgba(1, 1, 1, 0.96);
+        cr.rectangle(cx - HANDLE_HALF, cy - HANDLE_HALF, HANDLE_HALF * 2, HANDLE_HALF * 2);
+        cr.fill_preserve();
+        cr.set_source_rgba(0.12, 0.12, 0.14, 0.95);
+        cr.set_line_width(1.2);
+        cr.stroke();
+    }
+
+    private void draw_circle_handle(Cairo.Context cr, double cx, double cy) {
+        cr.set_source_rgba(1, 1, 1, 0.96);
+        cr.arc(cx, cy, HANDLE_HALF + 0.5, 0, 6.283185307179586);
+        cr.fill_preserve();
+        cr.set_source_rgba(0.12, 0.12, 0.14, 0.95);
+        cr.set_line_width(1.2);
+        cr.stroke();
+    }
+
+    // 返回值：矩形/椭圆 0..7（NW,N,NE,E,SE,S,SW,W）；直线/箭头 0=起点、1=终点；未命中返回 -1。
+    private int hit_resize_handle(double sx, double sy) {
+        var item = selected_item();
+        if (item == null || item.is_text_like()) return -1;
+
+        if (item.is_line_like()) {
+            double[] px = { item.x1 * zoom + pan_x, item.x2 * zoom + pan_x };
+            double[] py = { item.y1 * zoom + pan_y, item.y2 * zoom + pan_y };
+            for (int i = 0; i < 2; i++) {
+                if (Math.fabs(sx - px[i]) <= HANDLE_HIT && Math.fabs(sy - py[i]) <= HANDLE_HIT) return i;
+            }
+            return -1;
+        }
+
+        var b = item.bounds();
+        double rx = b[0] * zoom + pan_x - 4;
+        double ry = b[1] * zoom + pan_y - 4;
+        double rw = b[2] * zoom + 8;
+        double rh = b[3] * zoom + 8;
+        double[] hx = { rx, rx + rw / 2.0, rx + rw, rx + rw, rx + rw, rx + rw / 2.0, rx, rx };
+        double[] hy = { ry, ry, ry, ry + rh / 2.0, ry + rh, ry + rh, ry + rh, ry + rh / 2.0 };
+        for (int i = 0; i < 8; i++) {
+            if (Math.fabs(sx - hx[i]) <= HANDLE_HIT && Math.fabs(sy - hy[i]) <= HANDLE_HIT) return i;
+        }
+        return -1;
+    }
+
+    private string cursor_for_handle(int handle, bool line_like) {
+        if (line_like) return "crosshair";
+        switch (handle) {
+            case 0:
+            case 4: return "nwse-resize";
+            case 2:
+            case 6: return "nesw-resize";
+            case 1:
+            case 5: return "ns-resize";
+            case 3:
+            case 7: return "ew-resize";
+            default: return "default";
+        }
+    }
+
+    private void apply_resize(MarkItem item, double dx, double dy) {
+        if (item.is_text_like()) return;
+
+        // 以按下位置为基准计算位移增量，避免点击手柄偏离中心时图形边缘跳动
+        double mx = dx - resize_press_x;
+        double my = dy - resize_press_y;
+
+        if (item.is_line_like()) {
+            if (resize_handle == 0) {
+                item.x1 = resize_orig_x1 + mx;
+                item.y1 = resize_orig_y1 + my;
+            } else if (resize_handle == 1) {
+                item.x2 = resize_orig_x2 + mx;
+                item.y2 = resize_orig_y2 + my;
+            }
+            return;
+        }
+
+        double left = resize_orig_x;
+        double top = resize_orig_y;
+        double right = resize_orig_x + resize_orig_w;
+        double bottom = resize_orig_y + resize_orig_h;
+
+        switch (resize_handle) {
+            case 0: left = Math.fmin(left + mx, right - MIN_SHAPE_SIZE); top = Math.fmin(top + my, bottom - MIN_SHAPE_SIZE); break;
+            case 1: top = Math.fmin(top + my, bottom - MIN_SHAPE_SIZE); break;
+            case 2: right = Math.fmax(right + mx, left + MIN_SHAPE_SIZE); top = Math.fmin(top + my, bottom - MIN_SHAPE_SIZE); break;
+            case 3: right = Math.fmax(right + mx, left + MIN_SHAPE_SIZE); break;
+            case 4: right = Math.fmax(right + mx, left + MIN_SHAPE_SIZE); bottom = Math.fmax(bottom + my, top + MIN_SHAPE_SIZE); break;
+            case 5: bottom = Math.fmax(bottom + my, top + MIN_SHAPE_SIZE); break;
+            case 6: left = Math.fmin(left + mx, right - MIN_SHAPE_SIZE); bottom = Math.fmax(bottom + my, top + MIN_SHAPE_SIZE); break;
+            case 7: left = Math.fmin(left + mx, right - MIN_SHAPE_SIZE); break;
+        }
+
+        item.x = left;
+        item.y = top;
+        item.w = right - left;
+        item.h = bottom - top;
     }
 
     private void on_pressed(GestureClick click, int n_press, double x, double y) {
@@ -848,21 +1060,45 @@ public class MarkCanvas : DrawingArea {
         last_y = dy;
 
         if (tool == Tool.SELECT) {
+            int handle = hit_resize_handle(x, y);
+            if (handle >= 0) {
+                var sel = selected_item();
+                if (sel != null && !sel.is_text_like()) {
+                    var b = sel.bounds();
+                    resize_orig_x = b[0];
+                    resize_orig_y = b[1];
+                    resize_orig_w = b[2];
+                    resize_orig_h = b[3];
+                    resize_orig_x1 = sel.x1;
+                    resize_orig_y1 = sel.y1;
+                    resize_orig_x2 = sel.x2;
+                    resize_orig_y2 = sel.y2;
+                    resize_press_x = press_x;
+                    resize_press_y = press_y;
+                    resize_handle = handle;
+                    resizing = true;
+                    set_cursor_from_name(cursor_for_handle(handle, sel.is_line_like()));
+                    queue_draw();
+                    return;
+                }
+            }
+
             var hit = hit_item(dx, dy);
-            clear_selection();
+            // 点击其它图形只切换选中目标；只有点击空白区域才清空选中
+            foreach (var item in items) item.selected = false;
             if (hit != null) {
                 hit.selected = true;
                 dragging = true;
-                selection_changed.emit();
-                if (n_press == 2 && hit.type == "text") {
-                    edit_text_requested.emit();
-                }
             } else {
                 // 空白处按住拖动 = 平移视图（画面跟随指针）
                 panning = true;
                 pan_press_x = x;
                 pan_press_y = y;
                 set_cursor_from_name("grabbing");
+            }
+            selection_changed.emit();
+            if (hit != null && n_press == 2 && hit.type == "text") {
+                edit_text_requested.emit();
             }
             queue_draw();
             return;
@@ -874,16 +1110,39 @@ public class MarkCanvas : DrawingArea {
             var item = new MarkItem("text");
             item.x = dx;
             item.y = dy;
+            // 先通过 item_created 继承字体与阴影，再测量文字尺寸，保证外接框准确
+            item_created.emit(item);
             item.measure_text(this);
             MarkItem[] next_items = items;
             next_items += item;
             items = next_items;
-            item_created.emit(item);
-            clear_selection();
-            item.selected = true;
-            selection_changed.emit();
+            finish_placement(item);
             edit_text_requested.emit();
-            queue_draw();
+            return;
+        }
+
+        if (tool == Tool.NUMBER) {
+            // 单击放一个序号；双击的第二下不重复放置
+            if (n_press > 1) return;
+            int seq = next_sequence_number();
+            if (seq == 0) {
+                status_changed.emit("序号最多 9 个（❶–❾），请先删除部分序号后再添加");
+                queue_draw();
+                return;
+            }
+
+            var item = new MarkItem("number");
+            item.text = sequence_text_for(seq);
+            item_created.emit(item); // 继承文字工具的字体、颜色与阴影
+            item.measure_text(this);
+            // 序号以点击位置为中心落点，方便对准按钮/区域编号
+            item.x = dx - item.w / 2.0;
+            item.y = dy - item.h / 2.0;
+            MarkItem[] next_items = items;
+            next_items += item;
+            items = next_items;
+            finish_placement(item);
+            status_changed.emit("已放置序号 %s，已切回选择工具".printf(item.text));
             return;
         }
 
@@ -911,12 +1170,23 @@ public class MarkCanvas : DrawingArea {
             return;
         }
 
+        if (resizing) {
+            var sel = selected_item();
+            if (sel != null) {
+                apply_resize(sel, dx, dy);
+                modified.emit();
+                queue_draw();
+            }
+            return;
+        }
+
         if (dragging) {
             var hit = selected_item();
             if (hit != null) {
                 hit.move(dx - last_x, dy - last_y);
                 last_x = dx;
                 last_y = dy;
+                modified.emit();
                 queue_draw();
             }
             return;
@@ -926,28 +1196,58 @@ public class MarkCanvas : DrawingArea {
             draft.set_bounds_from_press(press_x, press_y, dx, dy);
             queue_draw();
         }
+
+        if (tool == Tool.SELECT && !panning) {
+            int handle = hit_resize_handle(x, y);
+            if (handle >= 0) {
+                var sel = selected_item();
+                set_cursor_from_name(cursor_for_handle(handle, sel != null && sel.is_line_like()));
+            } else {
+                set_cursor_from_name(null);
+            }
+        }
     }
 
     private void on_released(GestureClick click, int n_press, double x, double y) {
+        if (resizing) {
+            resizing = false;
+            resize_handle = -1;
+            set_cursor_from_name(null);
+            status_changed.emit("已调整图形大小");
+            queue_draw();
+            return;
+        }
         dragging = false;
         if (panning) {
             panning = false;
             set_cursor_from_name(null);
             return;
         }
-        if (draft == null) return;
+        var finished = draft;
+        if (finished == null) return;
 
-        var b = draft.bounds();
+        var b = finished.bounds();
         bool valid = b[2] >= 3 || b[3] >= 3;
+        draft = null;
         if (valid) {
             MarkItem[] next_items = items;
-            next_items += draft;
+            next_items += finished;
             items = next_items;
-            clear_selection();
-            draft.selected = true;
-            selection_changed.emit();
+            finish_placement(finished);
+        } else {
+            queue_draw();
         }
+    }
+
+    // 所有放置工具共用的收尾：保持新对象选中、切回选择工具并同步工具栏，不清空选中状态
+    private void finish_placement(MarkItem item) {
+        foreach (var existing in items) existing.selected = false;
+        item.selected = true;
         draft = null;
+        tool = Tool.SELECT;
+        tool_changed.emit(tool);
+        selection_changed.emit();
+        modified.emit();
         queue_draw();
     }
 
@@ -979,16 +1279,24 @@ public class MarkWindow : ApplicationWindow {
     private Gtk.Scale fill_alpha_scale;
     private SpinButton fill_alpha_spin;
     private bool syncing_fill = false;
+    // 文字与序号共用的字体/阴影样式模板：新建或选中文字类对象时同步更新
+    private string current_text_font_desc = default_font_desc();
+    private bool current_text_shadow = true;
+    private double current_text_shadow_dx = 2;
+    private double current_text_shadow_dy = 2;
+    private double current_text_shadow_blur = 2;
     // 当前使用的描边/填充色：新图形继承这两个值，切换工具不会回到初始红
     private Gdk.RGBA current_stroke = { 0, 0, 0, 1 };
     private Gdk.RGBA current_fill = { 0, 0, 0, 0 };
     private ColorButton stroke_button;
-    private SpinButton width_spin;
+    private Gtk.Scale width_scale;
+    private Gtk.Scale corner_scale;
+    private Label corner_label;
     private Label fill_label;
     private CheckButton shadow_check;
-    private SpinButton shadow_dx_spin;
-    private SpinButton shadow_dy_spin;
-    private SpinButton shadow_blur_spin;
+    private Gtk.Scale shadow_dx_scale;
+    private Gtk.Scale shadow_dy_scale;
+    private Gtk.Scale shadow_blur_scale;
     private Button font_button;
     private Label font_label;
     private FontDialog font_dialog;
@@ -1002,6 +1310,10 @@ public class MarkWindow : ApplicationWindow {
     private bool syncing_text = false;
     private bool text_focus_pending = false;
     private bool syncing_props = false;
+    private bool unsaved_changes = false;
+    private bool allow_close = false;
+    private bool close_prompt_open = false;
+    private File? current_project_file = null;
 
     public MarkWindow(Gtk.Application app) {
         Object(application: app);
@@ -1013,10 +1325,19 @@ public class MarkWindow : ApplicationWindow {
 
         canvas = new MarkCanvas();
         canvas.selection_changed.connect(sync_properties);
+        canvas.modified.connect(mark_dirty);
+        canvas.tool_changed.connect((t) => sync_tool_buttons(t));
         // 新建的图形直接继承当前颜色，而不是各类型构造里写死的红色
         canvas.item_created.connect((item) => {
             item.stroke = current_stroke;
             item.fill = current_fill;
+            if (item.is_text_like()) {
+                item.font_desc = current_text_font_desc;
+                item.shadow = current_text_shadow;
+                item.shadow_dx = current_text_shadow_dx;
+                item.shadow_dy = current_text_shadow_dy;
+                item.shadow_blur = current_text_shadow_blur;
+            }
             canvas.queue_draw();
         });
         canvas.status_changed.connect((msg) => set_status(msg));
@@ -1048,6 +1369,8 @@ public class MarkWindow : ApplicationWindow {
 
         sync_tool_buttons(Tool.SELECT);
         sync_properties();
+        close_request.connect(() => on_close_request());
+        update_window_title();
     }
 
     private Widget build_header() {
@@ -1091,6 +1414,7 @@ public class MarkWindow : ApplicationWindow {
         add_tool_button(Tool.LINE, "直线");
         add_tool_button(Tool.ARROW, "箭头");
         add_tool_button(Tool.TEXT, "文字");
+        add_tool_button(Tool.NUMBER, "序号");
 
         tool_box.append(new Separator(Orientation.HORIZONTAL));
         build_zoom_box(tool_box);
@@ -1103,12 +1427,55 @@ public class MarkWindow : ApplicationWindow {
         return body;
     }
 
+    // 数值调整滑块：整数值、数值显示在滑块右侧同一行，可横向扩展占满行尾
+    private Gtk.Scale make_prop_scale(double min_v, double max_v, double initial) {
+        var s = new Gtk.Scale.with_range(Orientation.HORIZONTAL, min_v, max_v, 1);
+        s.adjustment.step_increment = 1;
+        s.adjustment.page_increment = 1;
+        s.digits = 0; // 整数显示并吸附到整数档位，保证步进严格为 1
+        s.draw_value = true;
+        s.value_pos = PositionType.RIGHT;
+        s.hexpand = true;
+        s.width_request = 88;
+        // Gtk.Scale 的 digits=0 只取整显示、不取整内部值；这里把数值本身吸附到整数档位（严格步进 1）
+        s.value_changed.connect(() => {
+            double v = s.get_value();
+            double snapped = Math.round(v);
+            if (Math.fabs(v - snapped) > 1e-6) s.set_value(snapped);
+        });
+        s.set_value(initial);
+        return s;
+    }
+
+    private Gtk.Grid props_grid;
+    private int props_grid_rows = 0;
+
+    // 紧凑属性行统一放进两列 Grid：左列文字、右列控件，保证所有控件列宽完全一致（含两个颜色按钮）
+    private Label add_inline_prop_row(Box props, string title, Widget control, bool expand_label = true) {
+        var label = new Label(title);
+        label.xalign = 0;
+        label.valign = Align.CENTER;
+        label.hexpand = false;
+        control.halign = Align.FILL;
+        control.hexpand = true;
+        control.valign = Align.CENTER;
+        props_grid.attach(label, 0, props_grid_rows, 1, 1);
+        props_grid.attach(control, 1, props_grid_rows, 1, 1);
+        props_grid_rows++;
+        return label;
+    }
+
     private Widget build_properties() {
-        var props = new Box(Orientation.VERTICAL, 8);
+        var props = new Box(Orientation.VERTICAL, 6);
         props.margin_end = 8;
         props.margin_top = 8;
         props.margin_bottom = 8;
-        props.width_request = 176;
+
+        props_grid = new Gtk.Grid();
+        props_grid.column_spacing = 8;
+        props_grid.row_spacing = 6;
+        props_grid.hexpand = true;
+        props.append(props_grid);
 
         // 填充色：弹出的 popover 里放系统自带的 GtkColorChooserWidget（show_editor +
         // use_alpha 打开取色器和 alpha 通道），下方自己补一条“不透明度 %”滑块 + 数字输入。
@@ -1154,6 +1521,8 @@ public class MarkWindow : ApplicationWindow {
 
         fill_button = new Button();
         fill_button.set_child(fill_swatch);
+        fill_button.width_request = 112;
+        fill_button.hexpand = false;
         fill_button.set_tooltip_text("填充色（可调不透明度）");
         fill_button.clicked.connect(() => open_fill_popover());
 
@@ -1161,45 +1530,46 @@ public class MarkWindow : ApplicationWindow {
         fill_alpha_scale.value_changed.connect(() => on_fill_alpha(fill_alpha_scale.get_value()));
         fill_alpha_spin.value_changed.connect(() => on_fill_alpha(fill_alpha_spin.value));
 
-        fill_label = new Label("填充色");
-        props.append(fill_label);
-        props.append(fill_button);
+        fill_label = add_inline_prop_row(props, "填充色", fill_button, true);
 
         stroke_button = new ColorButton();
         stroke_button.use_alpha = true;
+        stroke_button.width_request = 112;
+        stroke_button.hexpand = false;
         stroke_button.color_set.connect(() => apply_stroke());
-        props.append(new Label("描边色"));
-        props.append(stroke_button);
+        add_inline_prop_row(props, "描边色", stroke_button, true);
 
-        width_spin = new SpinButton.with_range(1, 30, 1);
-        width_spin.value = 5;
-        width_spin.value_changed.connect(() => apply_width());
-        props.append(new Label("线宽"));
-        props.append(width_spin);
+        width_scale = make_prop_scale(1, 30, 5);
+        width_scale.value_changed.connect(() => apply_width());
+        add_inline_prop_row(props, "线宽", width_scale, false);
 
-        shadow_check = new CheckButton.with_label("阴影");
+        corner_scale = make_prop_scale(0, 9, 2);
+        corner_scale.set_tooltip_text("方框圆角档位（0–9，0 为直角，内部圆角半径 = 档位 × 10 像素）");
+        corner_scale.value_changed.connect(() => apply_corner_radius());
+        corner_label = add_inline_prop_row(props, "圆角", corner_scale, false);
+
+        shadow_check = new CheckButton();
+        shadow_check.set_tooltip_text("启用阴影");
         shadow_check.toggled.connect(() => apply_shadow());
-        props.append(shadow_check);
+        add_inline_prop_row(props, "阴影", shadow_check, false);
 
-        shadow_dx_spin = new SpinButton.with_range(-SHADOW_MAX_OFFSET, SHADOW_MAX_OFFSET, 1);
-        shadow_dx_spin.value = 2;
-        shadow_dx_spin.value_changed.connect(() => apply_shadow());
-        shadow_dy_spin = new SpinButton.with_range(-SHADOW_MAX_OFFSET, SHADOW_MAX_OFFSET, 1);
-        shadow_dy_spin.value = 2;
-        shadow_dy_spin.value_changed.connect(() => apply_shadow());
+        shadow_dx_scale = make_prop_scale(-SHADOW_MAX_OFFSET, SHADOW_MAX_OFFSET, 2);
+        shadow_dx_scale.set_tooltip_text("阴影偏移 X");
+        shadow_dx_scale.value_changed.connect(() => apply_shadow());
+        shadow_dy_scale = make_prop_scale(-SHADOW_MAX_OFFSET, SHADOW_MAX_OFFSET, 2);
+        shadow_dy_scale.set_tooltip_text("阴影偏移 Y");
+        shadow_dy_scale.value_changed.connect(() => apply_shadow());
 
-        // GTK4 的 SpinButton 最小宽度由主题锁定（实测 112px），两个并排会把面板撑到 254px，
-        // 所以 X/Y 改成竖排两行，面板宽度交给 width_request 决定。
-        props.append(new Label("阴影偏移 X"));
-        props.append(shadow_dx_spin);
-        props.append(new Label("阴影偏移 Y"));
-        props.append(shadow_dy_spin);
+        var sx_label = add_inline_prop_row(props, "阴影 X", shadow_dx_scale, false);
+        sx_label.set_tooltip_text("阴影偏移 X");
+        var sy_label = add_inline_prop_row(props, "阴影 Y", shadow_dy_scale, false);
+        sy_label.set_tooltip_text("阴影偏移 Y");
 
-        shadow_blur_spin = new SpinButton.with_range(0, SHADOW_MAX_BLUR, 1);
-        shadow_blur_spin.value = 2;
-        shadow_blur_spin.value_changed.connect(() => apply_shadow());
-        props.append(new Label("阴影模糊"));
-        props.append(shadow_blur_spin);
+        shadow_blur_scale = make_prop_scale(0, SHADOW_MAX_BLUR, 2);
+        shadow_blur_scale.set_tooltip_text("阴影模糊半径");
+        shadow_blur_scale.value_changed.connect(() => apply_shadow());
+        var sb_label = add_inline_prop_row(props, "模糊", shadow_blur_scale, false);
+        sb_label.set_tooltip_text("阴影模糊");
 
         // 不再用 Gtk.FontButton：4.24 里它包着 FontDialogButton，打开的选择器里字体列表是空的
         // （实测 ListView model=0）。改成普通按钮 + Gtk.FontDialog.choose_font()，走系统选择器，
@@ -1229,6 +1599,10 @@ public class MarkWindow : ApplicationWindow {
         props.append(new Label("文字内容"));
         props.append(text_scroll);
 
+        // 必须在所有子控件 append 完之后再设定宽度：先设再 append 会触发 GTK 初始高度协商，
+        // 把横向多余宽度错误地分给非扩展的右侧栏（实测 props 被分到 592px，画布只剩 416px）。
+        props.hexpand = false;
+        props.width_request = 176;
         return props;
     }
 
@@ -1247,6 +1621,14 @@ public class MarkWindow : ApplicationWindow {
         if (focus is Editable) return false;
 
         if ((state & ModifierType.CONTROL_MASK) != 0) {
+            if (keyval == Gdk.Key.s) {
+                save_current_project();
+                return true;
+            }
+            if (keyval == Gdk.Key.q) {
+                close(); // 走 close_request 的未保存提示
+                return true;
+            }
             if (keyval == Gdk.Key.plus || keyval == Gdk.Key.equal) {
                 canvas.zoom_by(1.25);
                 return true;
@@ -1267,8 +1649,8 @@ public class MarkWindow : ApplicationWindow {
                 canvas.delete_selected();
                 return true;
             case Gdk.Key.Escape:
+                // Esc 只取消未完成的草稿，不再清空已有选中
                 canvas.cancel_draft();
-                canvas.clear_selection();
                 return true;
             default:
                 return false;
@@ -1288,7 +1670,9 @@ public class MarkWindow : ApplicationWindow {
             }
             canvas.tool = tool;
             sync_tool_buttons(tool);
-            canvas.clear_selection();
+            // 切到非选择工具时取消选中，避免残留无法调整的虚框与缩放手柄
+            if (tool != Tool.SELECT) canvas.clear_selection();
+            canvas.queue_draw();
         });
         tool_box.append(button);
         tool_buttons += button;
@@ -1362,6 +1746,15 @@ public class MarkWindow : ApplicationWindow {
                            (20.0 - th / Pango.SCALE) / 2.0);
                 Pango.cairo_show_layout(cr, layout);
                 break;
+            case Tool.NUMBER:
+                var seq_layout = widget.create_pango_layout("❶");
+                seq_layout.set_font_description(FontDescription.from_string("Sans 12"));
+                int sw, sh;
+                seq_layout.get_size(out sw, out sh);
+                cr.move_to((20.0 - sw / Pango.SCALE) / 2.0,
+                           (20.0 - sh / Pango.SCALE) / 2.0);
+                Pango.cairo_show_layout(cr, seq_layout);
+                break;
             }
         });
         return area;
@@ -1370,7 +1763,10 @@ public class MarkWindow : ApplicationWindow {
     private void build_zoom_box(Box box) {
         var zoom_in = new Button.from_icon_name("zoom-in-symbolic");
         zoom_in.set_tooltip_text("放大（滚轮上滚）");
-        zoom_in.clicked.connect(() => canvas.zoom_by(1.25));
+        zoom_in.clicked.connect(() => {
+            sync_tool_buttons(Tool.SELECT);
+            canvas.zoom_by(1.25);
+        });
         box.append(zoom_in);
 
         zoom_label = new Label("100%");
@@ -1380,17 +1776,26 @@ public class MarkWindow : ApplicationWindow {
 
         var zoom_out = new Button.from_icon_name("zoom-out-symbolic");
         zoom_out.set_tooltip_text("缩小（滚轮下滚）");
-        zoom_out.clicked.connect(() => canvas.zoom_by(1.0 / 1.25));
+        zoom_out.clicked.connect(() => {
+            sync_tool_buttons(Tool.SELECT);
+            canvas.zoom_by(1.0 / 1.25);
+        });
         box.append(zoom_out);
 
         var zoom_fit = new Button.from_icon_name("zoom-fit-best-symbolic");
         zoom_fit.set_tooltip_text("适应窗口");
-        zoom_fit.clicked.connect(() => canvas.zoom_fit());
+        zoom_fit.clicked.connect(() => {
+            sync_tool_buttons(Tool.SELECT);
+            canvas.zoom_fit();
+        });
         box.append(zoom_fit);
 
         var zoom_reset = new Button.from_icon_name("zoom-original-symbolic");
         zoom_reset.set_tooltip_text("恢复 100%");
-        zoom_reset.clicked.connect(() => canvas.zoom_reset());
+        zoom_reset.clicked.connect(() => {
+            sync_tool_buttons(Tool.SELECT);
+            canvas.zoom_reset();
+        });
         box.append(zoom_reset);
     }
 
@@ -1410,39 +1815,56 @@ public class MarkWindow : ApplicationWindow {
     private void sync_properties() {
         var item = canvas.selected_item();
         bool has_item = item != null;
-        bool is_text = item != null && item.type == "text";
+        bool is_text_like_item = item != null && item.is_text_like();
+        bool is_plain_text = item != null && item.type == "text";
 
-        // 填充只对面型（方框/椭圆）有意义；直线、箭头、文字是纯描边/纯文字，禁用填充色
+        // 填充只对面型（方框/椭圆）有意义；直线、箭头、文字、序号不支持填充
         bool can_fill = item != null && (item.type == "rect" || item.type == "ellipse");
         fill_button.sensitive = can_fill;
         fill_label.sensitive = can_fill;
         stroke_button.sensitive = has_item;
-        width_spin.sensitive = has_item;
+        width_scale.sensitive = has_item && !is_text_like_item;
+        bool can_corner = item != null && item.type == "rect";
+        corner_scale.sensitive = can_corner;
+        corner_label.sensitive = can_corner;
         shadow_check.sensitive = has_item;
-        font_button.sensitive = is_text;
-        text_scroll.sensitive = is_text;
+        font_button.sensitive = is_text_like_item;
+        text_scroll.sensitive = is_plain_text;
 
         if (item == null) {
-            shadow_dx_spin.sensitive = false;
-            shadow_dy_spin.sensitive = false;
-            shadow_blur_spin.sensitive = false;
+            // 选中了文字/序号工具但尚未放置对象时，线宽同样禁用
+            width_scale.sensitive = canvas.tool != Tool.TEXT && canvas.tool != Tool.NUMBER;
+            shadow_dx_scale.sensitive = false;
+            shadow_dy_scale.sensitive = false;
+            shadow_blur_scale.sensitive = false;
             update_font_label();
             return;
         }
+
+        // 选中任意文字或序号时，其字体与阴影成为下一次放置文字/序号的继承模板
+        if (is_text_like_item) {
+            current_text_font_desc = item.font_desc;
+            current_text_shadow = item.shadow;
+            current_text_shadow_dx = item.shadow_dx;
+            current_text_shadow_dy = item.shadow_dy;
+            current_text_shadow_blur = item.shadow_blur;
+        }
+
         syncing_props = true;
         current_fill = item.fill;
         fill_swatch.queue_draw();
         if (fill_popover.get_visible()) set_fill_widgets(item.fill);
         stroke_button.rgba = item.stroke;
         current_stroke = item.stroke;
-        width_spin.value = item.line_width;
+        width_scale.set_value(item.line_width);
+        corner_scale.set_value(item.corner_radius / 10.0);
         shadow_check.active = item.shadow;
-        shadow_dx_spin.value = item.shadow_dx;
-        shadow_dy_spin.value = item.shadow_dy;
-        shadow_blur_spin.value = item.shadow_blur;
-        shadow_dx_spin.sensitive = item.shadow;
-        shadow_dy_spin.sensitive = item.shadow;
-        shadow_blur_spin.sensitive = item.shadow;
+        shadow_dx_scale.set_value(item.shadow_dx);
+        shadow_dy_scale.set_value(item.shadow_dy);
+        shadow_blur_scale.set_value(item.shadow_blur);
+        shadow_dx_scale.sensitive = item.shadow;
+        shadow_dy_scale.sensitive = item.shadow;
+        shadow_blur_scale.sensitive = item.shadow;
         syncing_props = false;
         update_font_label();
         syncing_text = true;
@@ -1455,13 +1877,20 @@ public class MarkWindow : ApplicationWindow {
         var item = canvas.selected_item();
         if (item == null) return;
         item.shadow = shadow_check.active;
-        item.shadow_dx = shadow_dx_spin.value;
-        item.shadow_dy = shadow_dy_spin.value;
-        item.shadow_blur = shadow_blur_spin.value;
-        shadow_dx_spin.sensitive = item.shadow;
-        shadow_dy_spin.sensitive = item.shadow;
-        shadow_blur_spin.sensitive = item.shadow;
+        item.shadow_dx = Math.round(shadow_dx_scale.get_value());
+        item.shadow_dy = Math.round(shadow_dy_scale.get_value());
+        item.shadow_blur = Math.round(shadow_blur_scale.get_value());
+        shadow_dx_scale.sensitive = item.shadow;
+        shadow_dy_scale.sensitive = item.shadow;
+        shadow_blur_scale.sensitive = item.shadow;
+        if (item.is_text_like()) {
+            current_text_shadow = item.shadow;
+            current_text_shadow_dx = item.shadow_dx;
+            current_text_shadow_dy = item.shadow_dy;
+            current_text_shadow_blur = item.shadow_blur;
+        }
         canvas.queue_draw();
+        mark_dirty();
     }
 
     private void draw_fill_swatch(DrawingArea area, Cairo.Context cr, int width, int height) {
@@ -1489,6 +1918,7 @@ public class MarkWindow : ApplicationWindow {
         var item = canvas.selected_item();
         if (item != null) {
             item.fill = rgba;
+            mark_dirty();
             canvas.queue_draw();
         }
         fill_swatch.queue_draw();
@@ -1545,19 +1975,31 @@ public class MarkWindow : ApplicationWindow {
         if (item == null) return;
         item.stroke = stroke_button.rgba;
         current_stroke = item.stroke;
+        mark_dirty();
         canvas.queue_draw();
     }
 
     private void apply_width() {
+        if (syncing_props) return;
         var item = canvas.selected_item();
-        if (item == null) return;
-        item.line_width = width_spin.value;
+        if (item == null || item.is_text_like()) return;
+        item.line_width = Math.round(width_scale.get_value());
+        mark_dirty();
+        canvas.queue_draw();
+    }
+
+    private void apply_corner_radius() {
+        if (syncing_props) return;
+        var item = canvas.selected_item();
+        if (item == null || item.type != "rect") return;
+        item.corner_radius = Math.round(corner_scale.get_value()) * 10;
+        mark_dirty();
         canvas.queue_draw();
     }
 
     private void update_font_label() {
         var item = canvas.selected_item();
-        if (item == null || item.type != "text") {
+        if (item == null || !item.is_text_like()) {
             font_label.set_text("选择字体");
             return;
         }
@@ -1566,7 +2008,7 @@ public class MarkWindow : ApplicationWindow {
 
     private void pick_font() {
         var item = canvas.selected_item();
-        if (item == null || item.type != "text") return;
+        if (item == null || !item.is_text_like()) return;
         var target_id = item.id;
         var parent = get_root() as Window;
         var initial = FontDescription.from_string(normalize_font(item.font_desc));
@@ -1578,8 +2020,10 @@ public class MarkWindow : ApplicationWindow {
                 var target = canvas.selected_item();
                 if (target == null || target.id != target_id) return;
                 target.font_desc = normalize_font(desc.to_string());
+                current_text_font_desc = target.font_desc;
                 target.measure_text(canvas);
                 update_font_label();
+                mark_dirty();
                 canvas.queue_draw();
             } catch (Error e) {
                 // 用户取消
@@ -1607,6 +2051,7 @@ public class MarkWindow : ApplicationWindow {
             syncing_text = false;
         }
         item.measure_text(canvas);
+        mark_dirty();
         canvas.queue_draw();
     }
 
@@ -1633,6 +2078,8 @@ public class MarkWindow : ApplicationWindow {
                 if (file != null) {
                     try {
                         canvas.load_background(file);
+                        current_project_file = null;
+                        mark_clean();
                     } catch (Error e) {
                         set_status("打开图片失败：%s".printf(e.message));
                     }
@@ -1652,12 +2099,118 @@ public class MarkWindow : ApplicationWindow {
                 if (file != null) {
                     try {
                         canvas.load_project(file);
+                        current_project_file = file;
+                        mark_clean();
                     } catch (Error e) {
                         set_status("打开工程失败：%s".printf(e.message));
                     }
                 }
             }
             dialog.destroy();
+        });
+        dialog.show();
+    }
+
+    // ===== 未保存提示与关闭流程（标准 GTK4 Gtk.AlertDialog）=====
+    private void mark_dirty() {
+        unsaved_changes = true;
+        update_window_title();
+    }
+
+    private void mark_clean() {
+        unsaved_changes = false;
+        update_window_title();
+    }
+
+    private void update_window_title() {
+        title = unsaved_changes ? "Vector Mark *" : "Vector Mark";
+    }
+
+    // close_request 返回 true 表示拦截本次关闭，待对话框结果再决定是否 close()
+    private bool on_close_request() {
+        if (allow_close || !unsaved_changes) return false;
+        if (!close_prompt_open) {
+            close_prompt_open = true;
+            var dlg = new Gtk.AlertDialog("%s", "保存更改？");
+            dlg.detail = "当前工程有尚未保存的修改，退出前要先保存吗？";
+            dlg.buttons = { "取消", "不保存", "保存" };
+            dlg.cancel_button = 0;  // Esc / 点关闭图标 = 取消退出，留在窗口
+            dlg.default_button = 2; // Enter = 默认保存
+            dlg.modal = true;
+            dlg.choose.begin(this, null, (obj, res) => {
+                int idx = 0;
+                try {
+                    idx = dlg.choose.end(res);
+                } catch (Error e) {
+                    idx = 0; // 对话框被外部关闭视同取消
+                }
+                close_prompt_open = false;
+                handle_close_prompt_choice(idx);
+            });
+        }
+        return true;
+    }
+
+    private void handle_close_prompt_choice(int idx) {
+        if (idx == 1) { // 不保存：放弃修改并退出
+            mark_clean();
+            allow_close = true;
+            close();
+        } else if (idx == 2) { // 保存成功后退出
+            save_then_close();
+        }
+        // idx == 0 或其它：取消退出，仅关闭提示框
+    }
+
+    private bool save_project_to(File file) {
+        try {
+            canvas.save_project(file);
+            current_project_file = file;
+            mark_clean();
+            return true;
+        } catch (Error e) {
+            set_status("保存工程失败：%s".printf(e.message));
+            var err = new Gtk.AlertDialog("%s", "保存工程失败");
+            err.detail = e.message;
+            err.buttons = { "确定" };
+            err.cancel_button = 0;
+            err.default_button = 0;
+            err.show(this);
+            return false;
+        }
+    }
+
+    private void save_current_project() {
+        if (current_project_file != null) {
+            save_project_to(current_project_file);
+        } else {
+            save_project_dialog();
+        }
+    }
+
+    // 退出对话框选了「保存」：已有工程路径直接写回并关闭；否则弹出标准保存对话框
+    private void save_then_close() {
+        if (current_project_file != null) {
+            if (save_project_to(current_project_file)) {
+                allow_close = true;
+                close();
+            }
+            return;
+        }
+        var dialog = new FileChooserNative("保存工程", this, FileChooserAction.SAVE, "保存", "取消");
+        dialog.set_filter(project_filter());
+        dialog.set_current_name("mark.vmark");
+        dialog.response.connect((response_id) => {
+            if (response_id == ResponseType.ACCEPT || response_id == ResponseType.OK) {
+                var file = dialog.get_file();
+                if (file != null && save_project_to(file)) {
+                    dialog.destroy();
+                    allow_close = true;
+                    close();
+                    return;
+                }
+            }
+            dialog.destroy(); // 取消保存或保存失败：留在当前窗口不退出
         });
         dialog.show();
     }
@@ -1670,11 +2223,7 @@ public class MarkWindow : ApplicationWindow {
             if (response_id == ResponseType.ACCEPT || response_id == ResponseType.OK) {
                 var file = dialog.get_file();
                 if (file != null) {
-                    try {
-                        canvas.save_project(file);
-                    } catch (Error e) {
-                        set_status("保存工程失败：%s".printf(e.message));
-                    }
+                    save_project_to(file);
                 }
             }
             dialog.destroy();
@@ -1711,6 +2260,8 @@ public class MarkWindow : ApplicationWindow {
         if (path.has_suffix(".vmark")) {
             try {
                 canvas.load_project(file);
+                current_project_file = file;
+                mark_clean();
             } catch (Error e) {
                 set_status("打开工程失败：%s".printf(e.message));
             }
@@ -1719,6 +2270,8 @@ public class MarkWindow : ApplicationWindow {
 
         try {
             canvas.load_background(file);
+            current_project_file = null;
+            mark_clean();
             return;
         } catch (Error e) {
             // 不是可识别的图片，再按工程文件尝试
@@ -1726,6 +2279,8 @@ public class MarkWindow : ApplicationWindow {
 
         try {
             canvas.load_project(file);
+            current_project_file = file;
+            mark_clean();
         } catch (Error e) {
             set_status("无法打开文件：%s".printf(e.message));
         }

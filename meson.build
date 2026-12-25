@@ -1,5 +1,5 @@
 project('vector-mark', ['vala', 'c'],
-  version: '0.1.0',
+  version: '0.2.0',
   meson_version: '>= 1.0',
   default_options: ['warning_level=2', 'buildtype=debugoptimized']
 )
@@ -31,4 +31,9 @@ install_data(
 install_data(
   'vector-mark.metainfo.xml',
   install_dir: get_option('datadir') / 'metainfo'
+)
+
+install_data(
+  'vector-mark-mime.xml',
+  install_dir: get_option('datadir') / 'mime' / 'packages'
 )
