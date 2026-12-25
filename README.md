@@ -1,6 +1,6 @@
 # Vector Mark
 
-<p align="center">🇨🇳 🇬🇧 🇫🇷 🇩🇪 🇯🇵 🇰🇷</p>
+<p align="center">🇨🇳 🇬🇧 🇫🇷 🇩🇪 🇯🇵 🇰🇷 <a href="https://github.com/eexpress/vector-mark/releases/latest"><img src="https://img.shields.io/badge/RPM-Fedora%2045-blue" alt="RPM Fedora 45"></a> <a href="./vector-mark_0.3.0-1_amd64.deb"><img src="https://img.shields.io/badge/DEB-Ubuntu%2026.10-E95420?logo=ubuntu&logoColor=white" alt="DEB Ubuntu 26.10"></a></p>
 
 一个用 **Vala + GTK4 + Cairo** 写的轻量矢量标注工具：打开截图，加上矩形、椭圆、直线、箭头和文字，导出干净的 PNG。
 
@@ -184,6 +184,26 @@ sudo dnf install ~/rpmbuild/RPMS/x86_64/vector-mark-0.3.0-1.*.rpm
 
 安装后应用菜单里会出现 **Vector Mark**，也可以直接命令行运行 `vector-mark`。
 
+## 安装 DEB（Ubuntu）
+
+仓库附带 `debian/` 打包配置，已在 **Ubuntu 26.10（Stonking Stingray）amd64** 环境中构建验证。
+预编译包放在仓库根目录（`vector-mark_0.3.0-1_amd64.deb`），直接安装：
+
+```bash
+sudo apt install ./vector-mark_0.3.0-1_amd64.deb
+```
+
+从源码重新打包：
+
+```bash
+sudo apt install debhelper-compat build-essential meson valac pkgconf gettext \
+    libgtk-4-dev libcairo2-dev libgdk-pixbuf-2.0-dev libpango1.0-dev
+dpkg-buildpackage -us -uc -b
+sudo apt install ../vector-mark_0.3.0-1_amd64.deb
+```
+
+> 该预编译包链接 Ubuntu 26.10 的 glibc / GTK4，面向 26.10；Ubuntu 26.04 LTS 等旧版本建议在对应系统里按上面的命令重新打包。
+
 ## 下载
 
 最新 RPM 在 [Releases](https://github.com/eexpress/vector-mark/releases/latest) 页，仓库根目录也放了一份同名的预编译包。一条命令装好：
@@ -192,7 +212,7 @@ sudo dnf install ~/rpmbuild/RPMS/x86_64/vector-mark-0.3.0-1.*.rpm
 sudo dnf install https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark-0.3.0-1.fc45.x86_64.rpm
 ```
 
-目前只打包了 Fedora 45 x86_64 的 RPM；其他发行版请按上面的方式从源码编译。
+目前预编译 RPM（Fedora 45 x86_64）已发布到 Releases；预编译 DEB（Ubuntu 26.10 amd64）位于仓库根目录，其他发行版或 Ubuntu 版本请按上面的方式从源码编译。
 
 ---
 

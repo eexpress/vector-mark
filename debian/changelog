@@ -1,0 +1,5 @@
+vector-mark (0.3.0-1) stonking; urgency=medium
+
+  * Initial Debian/Ubuntu package for Vector Mark 0.3.0.
+
+ -- eexpress <eexpress@users.noreply.github.com>  Sat, 26 Dec 2026 00:26:33 +0800
