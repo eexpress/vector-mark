@@ -13,6 +13,7 @@ public enum Tool {
     ARROW,
     TEXT,
     NUMBER,
+    MOSAIC,
 }
 
 // Pango 只认可真实字体族，“Sans/Serif/Monospace”这类只是 fontconfig 的虚拟别名，
@@ -154,6 +155,7 @@ public class MarkItem : Object {
     public RGBA fill;
     public double line_width;
     public double corner_radius = 20; // 默认圆角档位 2（内部半径 20）
+    public double block_size = 12; // 马赛克颗粒边长（文档像素）
     public string font_desc;
     public string text;
     public bool selected;
@@ -162,8 +164,8 @@ public class MarkItem : Object {
     public double shadow_dy = 2;
     public double shadow_blur = 2;
 
-    public MarkItem(string type) {
-        this.id = "item-%d".printf(next_id++);
+    public MarkItem(string type, bool fresh_id = true) {
+        this.id = fresh_id ? "item-%d".printf(next_id++) : "clone";
         this.type = type;
         this.stroke = {};
         this.stroke.parse("#e53935");
@@ -173,8 +175,36 @@ public class MarkItem : Object {
         this.font_desc = default_font_desc();
         this.text = "Text";
 
-        // 各类标注默认都带投影（方框/椭圆的阴影落在边框上，见 draw_silhouette）
-        this.shadow = true;
+        // 各类标注默认都带投影（方框/椭圆的阴影落在边框上，见 draw_silhouette）；
+        // 马赛克是像素处理区域，默认不带阴影、描边或填充。
+        this.shadow = type != "mosaic";
+    }
+
+    // 深拷贝标注，供撤销/重做保存快照；对象引用互不共享。
+    public MarkItem clone() {
+        var item = new MarkItem(type, false);
+        item.id = id;
+        item.x = x;
+        item.y = y;
+        item.w = w;
+        item.h = h;
+        item.x1 = x1;
+        item.y1 = y1;
+        item.x2 = x2;
+        item.y2 = y2;
+        item.stroke = stroke;
+        item.fill = fill;
+        item.line_width = line_width;
+        item.corner_radius = corner_radius;
+        item.block_size = block_size;
+        item.font_desc = font_desc;
+        item.text = text;
+        item.selected = selected;
+        item.shadow = shadow;
+        item.shadow_dx = shadow_dx;
+        item.shadow_dy = shadow_dy;
+        item.shadow_blur = shadow_blur;
+        return item;
     }
 
     public bool is_line_like() {
@@ -429,7 +459,7 @@ public class MarkItem : Object {
         }
     }
 
-    public void draw(Cairo.Context cr, Widget owner) {
+    public void draw(Cairo.Context cr, Widget owner, Pixbuf? background = null) {
         cr.save();
         cr.set_line_width(line_width);
         cr.set_source_rgba(stroke.red, stroke.green, stroke.blue, stroke.alpha);
@@ -458,6 +488,8 @@ public class MarkItem : Object {
             cr.stroke();
         } else if (type == "arrow") {
             draw_arrow(cr, x1, y1, x2, y2);
+        } else if (type == "mosaic") {
+            // 马赛克由 MarkCanvas.render_document 负责先合成下方内容再低分辨率栅格化。
         } else if (is_text_like()) {
             var layout = owner.create_pango_layout(repair_text(text));
             layout.set_font_description(FontDescription.from_string(normalize_font(font_desc)));
@@ -465,6 +497,23 @@ public class MarkItem : Object {
             Pango.cairo_show_layout(cr, layout);
         }
 
+        cr.restore();
+    }
+
+    // 将低分辨率栅格面按 NEAREST 放大回马赛克选框，形成边界清晰的硬边颗粒。
+    public void draw_pixelated_surface(Cairo.Context cr, ImageSurface small_surface) {
+        int cols = small_surface.get_width();
+        int rows = small_surface.get_height();
+        if (cols <= 0 || rows <= 0 || w <= 0 || h <= 0) return;
+
+        cr.save();
+        cr.rectangle(x, y, w, h);
+        cr.clip();
+        cr.translate(x, y);
+        cr.scale(w / (double)cols, h / (double)rows);
+        cr.set_source_surface(small_surface, 0, 0);
+        cr.get_source().set_filter(Cairo.Filter.NEAREST);
+        cr.paint();
         cr.restore();
     }
 
@@ -522,6 +571,15 @@ public class MarkItem : Object {
     }
 }
 
+private class HistoryState : Object {
+    public MarkItem[] items;
+
+    public HistoryState(MarkItem[] source) {
+        items = {};
+        foreach (var item in source) items += item.clone();
+    }
+}
+
 public class MarkCanvas : DrawingArea {
     public signal void selection_changed();
     public signal void tool_changed(Tool tool);
@@ -530,6 +588,7 @@ public class MarkCanvas : DrawingArea {
     public signal void item_created(MarkItem item);
     public signal void zoom_changed(double value);
     public signal void modified(); // 画布内容被用户修改（非选择/缩放/加载）时发出
+    public signal void history_changed();
 
     public MarkItem[] items = {};
     public Pixbuf? background = null;
@@ -557,6 +616,13 @@ public class MarkCanvas : DrawingArea {
     private double pan_press_y = 0;
     private double pan_origin_h = 0;
     private double pan_origin_v = 0;
+
+    // 撤销/重做栈只记录文档对象快照，不记录缩放、平移等纯视图操作。
+    private const int MAX_HISTORY = 100;
+    private GenericArray<HistoryState> undo_stack = new GenericArray<HistoryState>();
+    private GenericArray<HistoryState> redo_stack = new GenericArray<HistoryState>();
+    private bool interaction_snapshot_active = false;
+    private bool interaction_dirty = false;
 
     // 非文字图形的缩放手柄状态（控件坐标命中，文档坐标计算尺寸）
     private const double HANDLE_HALF = 4.5;
@@ -738,15 +804,16 @@ public class MarkCanvas : DrawingArea {
 
     public void delete_selected() {
         bool removed = false;
-        MarkItem[] next = {};
         foreach (var item in items) {
-            if (item.selected) {
-                removed = true;
-            } else {
-                next += item;
-            }
+            if (item.selected) removed = true;
         }
         if (!removed) return;
+
+        push_undo_snapshot();
+        MarkItem[] next = {};
+        foreach (var item in items) {
+            if (!item.selected) next += item;
+        }
         items = next;
         modified.emit();
         selection_changed.emit();
@@ -758,6 +825,173 @@ public class MarkCanvas : DrawingArea {
         if (draft == null) return;
         draft = null;
         queue_draw();
+    }
+
+    public bool can_undo() {
+        return undo_stack.length > 0;
+    }
+
+    public bool can_redo() {
+        return redo_stack.length > 0;
+    }
+
+    public void push_undo_snapshot() {
+        undo_stack.add(new HistoryState(items));
+        while (undo_stack.length > MAX_HISTORY) undo_stack.remove_index(0);
+        redo_stack.remove_range(0, redo_stack.length);
+        history_changed.emit();
+    }
+
+    public void undo() {
+        if (undo_stack.length == 0) return;
+        redo_stack.add(new HistoryState(items));
+        var state = undo_stack[undo_stack.length - 1];
+        undo_stack.remove_index(undo_stack.length - 1);
+        apply_history_state(state);
+        status_changed.emit(tr("已撤销"));
+    }
+
+    public void redo() {
+        if (redo_stack.length == 0) return;
+        undo_stack.add(new HistoryState(items));
+        var state = redo_stack[redo_stack.length - 1];
+        redo_stack.remove_index(redo_stack.length - 1);
+        apply_history_state(state);
+        status_changed.emit(tr("已重做"));
+    }
+
+    private void clear_history() {
+        undo_stack.remove_range(0, undo_stack.length);
+        redo_stack.remove_range(0, redo_stack.length);
+        interaction_snapshot_active = false;
+        interaction_dirty = false;
+        history_changed.emit();
+    }
+
+    private void apply_history_state(HistoryState state) {
+        MarkItem[] restored = {};
+        foreach (var item in state.items) restored += item.clone();
+        items = restored;
+        draft = null;
+        dragging = false;
+        resizing = false;
+        panning = false;
+        resize_handle = -1;
+        interaction_snapshot_active = false;
+        interaction_dirty = false;
+        set_cursor_from_name(null);
+        history_changed.emit();
+        selection_changed.emit();
+        modified.emit();
+        queue_draw();
+    }
+
+    private void begin_interaction_snapshot() {
+        push_undo_snapshot();
+        interaction_snapshot_active = true;
+        interaction_dirty = false;
+    }
+
+    // 只点击选中而未移动/缩放时，撤掉刚压入的空快照，避免产生无效果历史。
+    private void finish_interaction_snapshot() {
+        if (!interaction_snapshot_active) return;
+        if (!interaction_dirty && undo_stack.length > 0) {
+            undo_stack.remove_index(undo_stack.length - 1);
+            history_changed.emit();
+        }
+        interaction_snapshot_active = false;
+        interaction_dirty = false;
+    }
+
+    // 自测用：按控件屏幕坐标走完整的 pressed/motion/released 与 on_draw 路径。
+    public string run_mosaic_gesture_test() {
+        var bg = new Pixbuf(Colorspace.RGB, false, 8, 200, 200);
+        bg.fill(0xffffffffu);
+        unowned uint8[] px = bg.get_pixels();
+        int stride = bg.get_rowstride();
+        int ch = bg.get_n_channels();
+        for (int yy = 0; yy < 200; yy++) {
+            for (int xx = 0; xx < 200; xx++) {
+                if (((xx / 6) + (yy / 6)) % 2 == 0) {
+                    int o = yy * stride + xx * ch;
+                    px[o] = 20;
+                    px[o + 1] = 80;
+                    px[o + 2] = 180;
+                    px[o + 3] = 255;
+                }
+            }
+        }
+        background = bg;
+        background_path = "";
+        items = {};
+        tool = Tool.MOSAIC;
+        zoom = 2.0;
+        pan_x = 20;
+        pan_y = 30;
+        view_initialized = true;
+        clear_history();
+        item_created.connect((item) => { item.block_size = 7; });
+
+        var click = new GestureClick();
+        on_pressed(click, 1, 40, 50);   // 文档 (10, 10)
+        var motion = new EventControllerMotion();
+        on_motion(motion, 140, 170);    // 文档 (60, 70)
+        string preview_error = check_mosaic_state("draft", true);
+        if (preview_error != "") return preview_error;
+        on_released(click, 1, 140, 170);
+
+        string placed_error = check_mosaic_state("placed", false);
+        if (placed_error != "") return placed_error;
+
+        // 将画布实际 on_draw 输出到 Cairo surface，检查马赛克选框内部像素确实被改写。
+        var with_surface = new ImageSurface(Format.ARGB32, 300, 300);
+        var wc = new Cairo.Context(with_surface);
+        on_draw(this, wc, 300, 300);
+        with_surface.flush();
+
+        var saved_items = items;
+        items = {};
+        var plain_surface = new ImageSurface(Format.ARGB32, 300, 300);
+        var pc = new Cairo.Context(plain_surface);
+        on_draw(this, pc, 300, 300);
+        plain_surface.flush();
+        items = saved_items;
+
+        unowned uint8[] wd = with_surface.get_data();
+        unowned uint8[] pd = plain_surface.get_data();
+        int wstride = with_surface.get_stride();
+        int changed = 0;
+        int sampled = 0;
+        // 框内屏幕范围约为 x=40..140, y=50..170（留 4px 避开选中虚框）
+        for (int sy = 56; sy < 164; sy += 2) {
+            for (int sx = 46; sx < 134; sx += 2) {
+                sampled++;
+                int o = sy * wstride + sx * 4;
+                int diff = (int)Math.fabs((double)wd[o] - pd[o]) +
+                           (int)Math.fabs((double)wd[o + 1] - pd[o + 1]) +
+                           (int)Math.fabs((double)wd[o + 2] - pd[o + 2]);
+                if (diff > 15) changed++;
+            }
+        }
+        if (changed < sampled / 10) {
+            return "on_draw interior unchanged: changed=%d/%d".printf(changed, sampled);
+        }
+        tool = Tool.SELECT;
+        return "";
+    }
+
+    private string check_mosaic_state(string stage, bool is_draft) {
+        var target = is_draft ? draft : (items.length > 0 ? items[0] : null);
+        if (target == null) return stage + ": target is null";
+        if (target.type != "mosaic") return stage + ": wrong type " + target.type;
+        if (Math.fabs(target.x - 10) > 0.01 || Math.fabs(target.y - 10) > 0.01 ||
+            Math.fabs(target.w - 50) > 0.01 || Math.fabs(target.h - 60) > 0.01) {
+            return "%s: wrong bounds %.2f,%.2f %.2fx%.2f".printf(stage, target.x, target.y, target.w, target.h);
+        }
+        if (!is_draft && (tool != Tool.SELECT || !target.selected)) {
+            return stage + ": finish_placement state wrong";
+        }
+        return "";
     }
 
     // 序号字符：❶–❾，与数字 1–9 一一对应
@@ -797,6 +1031,7 @@ public class MarkCanvas : DrawingArea {
         background_path = path;
         items = {};
         draft = null;
+        clear_history();
         reset_view();
         selection_changed.emit();
         queue_draw();
@@ -835,6 +1070,7 @@ public class MarkCanvas : DrawingArea {
             kf.set_string(section, "fill", item.fill.to_string());
             kf.set_double(section, "line_width", item.line_width);
             kf.set_double(section, "corner_radius", item.corner_radius);
+            kf.set_double(section, "block_size", item.block_size);
             kf.set_boolean(section, "shadow", item.shadow);
             kf.set_double(section, "shadow_dx", item.shadow_dx);
             kf.set_double(section, "shadow_dy", item.shadow_dy);
@@ -886,6 +1122,7 @@ public class MarkCanvas : DrawingArea {
             item.fill.parse(kf.get_string(section, "fill"));
             item.line_width = kf.get_double(section, "line_width");
             if (kf.has_key(section, "corner_radius")) item.corner_radius = kf.get_double(section, "corner_radius");
+            if (kf.has_key(section, "block_size")) item.block_size = kf.get_double(section, "block_size");
             if (kf.has_key(section, "shadow")) item.shadow = kf.get_boolean(section, "shadow");
             if (kf.has_key(section, "shadow_dx")) item.shadow_dx = kf.get_double(section, "shadow_dx");
             if (kf.has_key(section, "shadow_dy")) item.shadow_dy = kf.get_double(section, "shadow_dy");
@@ -897,6 +1134,7 @@ public class MarkCanvas : DrawingArea {
 
         items = loaded;
         draft = null;
+        clear_history();
         queue_draw();
         selection_changed.emit();
         status_changed.emit(tr("工程已打开：%s").printf(file.get_path()));
@@ -940,14 +1178,60 @@ public class MarkCanvas : DrawingArea {
             cr.paint();
         }
 
+        int item_index = 0;
         foreach (var item in items) {
-            item.draw_shadow(cr, this);
-            item.draw(cr, this);
+            if (item.type == "mosaic") {
+                draw_mosaic_item(cr, item, item_index);
+            } else {
+                item.draw_shadow(cr, this);
+                item.draw(cr, this, background);
+            }
+            item_index++;
         }
         if (draft != null) {
-            draft.draw_shadow(cr, this);
-            draft.draw(cr, this);
+            if (draft.type == "mosaic") {
+                draw_mosaic_item(cr, draft, items.length);
+            } else {
+                draft.draw_shadow(cr, this);
+                draft.draw(cr, this, background);
+            }
         }
+    }
+
+    // 把马赛克选框下方的完整画面（底图 + 已放置的其它标注）直接栅格化到 cols×rows 小图，
+    // 再最近邻放大。相比先 Pixbuf 均值缩小，矢量图形/文字同样能被打马赛克，且变换完全走当前 Cairo CTM。
+    private void draw_mosaic_item(Cairo.Context target_cr, MarkItem item, int prior_count) {
+        if (item.w <= 0 || item.h <= 0) return;
+        double bs = Math.fmax(2.0, Math.fmin(50.0, Math.round(item.block_size)));
+        int cols = (int)Math.fmax(1, Math.ceil(item.w / bs));
+        int rows = (int)Math.fmax(1, Math.ceil(item.h / bs));
+
+        var small_surface = new ImageSurface(Format.ARGB32, cols, rows);
+        var sc = new Cairo.Context(small_surface);
+        sc.scale(cols / item.w, rows / item.h);
+        sc.translate(-item.x, -item.y);
+
+        sc.set_source_rgb(1, 1, 1);
+        sc.rectangle(item.x, item.y, item.w, item.h);
+        sc.fill();
+
+        if (background != null) {
+            Gdk.cairo_set_source_pixbuf(sc, background, 0, 0);
+            sc.paint();
+        }
+
+        int count = prior_count < items.length ? prior_count : items.length;
+        for (int i = 0; i < count; i++) {
+            var other = items[i];
+            if (other.type == "mosaic") {
+                draw_mosaic_item(sc, other, i);
+            } else {
+                other.draw_shadow(sc, this);
+                other.draw(sc, this, background);
+            }
+        }
+        small_surface.flush();
+        item.draw_pixelated_surface(target_cr, small_surface);
     }
 
     private void draw_selection_overlay(Cairo.Context cr) {
@@ -1121,6 +1405,7 @@ public class MarkCanvas : DrawingArea {
                     resize_press_x = press_x;
                     resize_press_y = press_y;
                     resize_handle = handle;
+                    begin_interaction_snapshot();
                     resizing = true;
                     set_cursor_from_name(cursor_for_handle(handle, sel.is_line_like()));
                     queue_draw();
@@ -1133,6 +1418,7 @@ public class MarkCanvas : DrawingArea {
             foreach (var item in items) item.selected = false;
             if (hit != null) {
                 hit.selected = true;
+                begin_interaction_snapshot();
                 dragging = true;
             } else {
                 // 空白处按住拖动 = 平移视图（画面跟随指针）
@@ -1159,6 +1445,7 @@ public class MarkCanvas : DrawingArea {
             item_created.emit(item);
             item.measure_text(this);
             MarkItem[] next_items = items;
+            push_undo_snapshot();
             next_items += item;
             items = next_items;
             finish_placement(item);
@@ -1184,6 +1471,7 @@ public class MarkCanvas : DrawingArea {
             item.x = dx - item.w / 2.0;
             item.y = dy - item.h / 2.0;
             MarkItem[] next_items = items;
+            push_undo_snapshot();
             next_items += item;
             items = next_items;
             finish_placement(item);
@@ -1217,8 +1505,11 @@ public class MarkCanvas : DrawingArea {
 
         if (resizing) {
             var sel = selected_item();
-            if (sel != null) {
+            if (sel != null && (Math.fabs(dx - last_x) > 0.0001 || Math.fabs(dy - last_y) > 0.0001)) {
                 apply_resize(sel, dx, dy);
+                last_x = dx;
+                last_y = dy;
+                interaction_dirty = true;
                 modified.emit();
                 queue_draw();
             }
@@ -1227,10 +1518,11 @@ public class MarkCanvas : DrawingArea {
 
         if (dragging) {
             var hit = selected_item();
-            if (hit != null) {
+            if (hit != null && (Math.fabs(dx - last_x) > 0.0001 || Math.fabs(dy - last_y) > 0.0001)) {
                 hit.move(dx - last_x, dy - last_y);
                 last_x = dx;
                 last_y = dy;
+                interaction_dirty = true;
                 modified.emit();
                 queue_draw();
             }
@@ -1254,6 +1546,7 @@ public class MarkCanvas : DrawingArea {
     }
 
     private void on_released(GestureClick click, int n_press, double x, double y) {
+        finish_interaction_snapshot();
         if (resizing) {
             resizing = false;
             resize_handle = -1;
@@ -1275,6 +1568,7 @@ public class MarkCanvas : DrawingArea {
         bool valid = b[2] >= 3 || b[3] >= 3;
         draft = null;
         if (valid) {
+            push_undo_snapshot();
             MarkItem[] next_items = items;
             next_items += finished;
             items = next_items;
@@ -1309,6 +1603,7 @@ public class MarkCanvas : DrawingArea {
             case Tool.ELLIPSE: return "ellipse";
             case Tool.LINE: return "line";
             case Tool.ARROW: return "arrow";
+            case Tool.MOSAIC: return "mosaic";
             default: return "rect";
         }
     }
@@ -1336,6 +1631,9 @@ public class MarkWindow : ApplicationWindow {
     private ColorButton stroke_button;
     private Gtk.Scale width_scale;
     private Gtk.Scale corner_scale;
+    private Gtk.Scale block_scale;
+    private Button undo_button;
+    private Button redo_button;
     private Label corner_label;
     private Label fill_label;
     private CheckButton shadow_check;
@@ -1355,6 +1653,7 @@ public class MarkWindow : ApplicationWindow {
     private bool syncing_text = false;
     private bool text_focus_pending = false;
     private bool syncing_props = false;
+    private uint property_undo_source = 0;
     private bool unsaved_changes = false;
     private bool allow_close = false;
     private bool close_prompt_open = false;
@@ -1371,6 +1670,7 @@ public class MarkWindow : ApplicationWindow {
         canvas = new MarkCanvas();
         canvas.selection_changed.connect(sync_properties);
         canvas.modified.connect(mark_dirty);
+        canvas.history_changed.connect(update_undo_redo_buttons);
         canvas.tool_changed.connect((t) => sync_tool_buttons(t));
         // 新建的图形直接继承当前颜色，而不是各类型构造里写死的红色
         canvas.item_created.connect((item) => {
@@ -1414,6 +1714,7 @@ public class MarkWindow : ApplicationWindow {
 
         sync_tool_buttons(Tool.SELECT);
         sync_properties();
+        update_undo_redo_buttons();
         close_request.connect(() => on_close_request());
         update_window_title();
     }
@@ -1435,6 +1736,16 @@ public class MarkWindow : ApplicationWindow {
         save_project.set_tooltip_text(tr("保存工程"));
         save_project.clicked.connect(save_project_dialog);
         header.pack_start(save_project);
+
+        undo_button = new Button.from_icon_name("edit-undo-symbolic");
+        undo_button.set_tooltip_text(tr("撤销（Ctrl+Z）"));
+        undo_button.clicked.connect(trigger_undo);
+        header.pack_start(undo_button);
+
+        redo_button = new Button.from_icon_name("edit-redo-symbolic");
+        redo_button.set_tooltip_text(tr("重做（Ctrl+Shift+Z / Ctrl+Y）"));
+        redo_button.clicked.connect(trigger_redo);
+        header.pack_start(redo_button);
 
         var export_png = new Button.from_icon_name("document-save-as-symbolic");
         export_png.set_tooltip_text(tr("导出 PNG"));
@@ -1460,6 +1771,7 @@ public class MarkWindow : ApplicationWindow {
         add_tool_button(Tool.ARROW, tr("箭头"));
         add_tool_button(Tool.TEXT, tr("文字"));
         add_tool_button(Tool.NUMBER, tr("序号"));
+        add_tool_button(Tool.MOSAIC, tr("马赛克"));
 
         tool_box.append(new Separator(Orientation.HORIZONTAL));
         build_zoom_box(tool_box);
@@ -1593,6 +1905,12 @@ public class MarkWindow : ApplicationWindow {
         corner_scale.value_changed.connect(() => apply_corner_radius());
         corner_label = add_inline_prop_row(props, tr("圆角"), corner_scale, false);
 
+        block_scale = make_prop_scale(2, 50, 12);
+        block_scale.set_tooltip_text(tr("马赛克颗粒边长（像素）"));
+        block_scale.value_changed.connect(() => apply_block_size());
+        var block_label = add_inline_prop_row(props, tr("颗粒大小"), block_scale, false);
+        block_label.set_tooltip_text(tr("马赛克颗粒边长（像素）"));
+
         shadow_check = new CheckButton();
         shadow_check.set_tooltip_text(tr("启用阴影"));
         shadow_check.toggled.connect(() => apply_shadow());
@@ -1666,6 +1984,16 @@ public class MarkWindow : ApplicationWindow {
         if (focus is Editable) return false;
 
         if ((state & ModifierType.CONTROL_MASK) != 0) {
+            bool shift = (state & ModifierType.SHIFT_MASK) != 0;
+            if (!shift && (keyval == Gdk.Key.z || keyval == Gdk.Key.Z)) {
+                trigger_undo();
+                return true;
+            }
+            if (keyval == Gdk.Key.y || keyval == Gdk.Key.Y ||
+                (shift && (keyval == Gdk.Key.z || keyval == Gdk.Key.Z))) {
+                trigger_redo();
+                return true;
+            }
             if (keyval == Gdk.Key.s) {
                 save_current_project();
                 return true;
@@ -1800,6 +2128,19 @@ public class MarkWindow : ApplicationWindow {
                            (20.0 - sh / Pango.SCALE) / 2.0);
                 Pango.cairo_show_layout(cr, seq_layout);
                 break;
+            case Tool.MOSAIC:
+                for (int row = 0; row < 4; row++) {
+                    for (int col_idx = 0; col_idx < 4; col_idx++) {
+                        if ((row + col_idx) % 2 == 0) {
+                            cr.rectangle(3.0 + col_idx * 3.5, 3.0 + row * 3.5, 3.5, 3.5);
+                            cr.fill();
+                        }
+                    }
+                }
+                cr.set_line_width(1.2);
+                cr.rectangle(3.0, 3.0, 14.0, 14.0);
+                cr.stroke();
+                break;
             }
         });
         return area;
@@ -1858,27 +2199,30 @@ public class MarkWindow : ApplicationWindow {
     }
 
     private void sync_properties() {
+        cancel_property_undo_timer();
         var item = canvas.selected_item();
         bool has_item = item != null;
         bool is_text_like_item = item != null && item.is_text_like();
         bool is_plain_text = item != null && item.type == "text";
+        bool is_mosaic_item = item != null && item.type == "mosaic";
 
-        // 填充只对面型（方框/椭圆）有意义；直线、箭头、文字、序号不支持填充
+        // 填充只对面型（方框/椭圆）有意义；马赛克只开放颗粒大小、移动与缩放手柄。
         bool can_fill = item != null && (item.type == "rect" || item.type == "ellipse");
         fill_button.sensitive = can_fill;
         fill_label.sensitive = can_fill;
-        stroke_button.sensitive = has_item;
-        width_scale.sensitive = has_item && !is_text_like_item;
+        stroke_button.sensitive = has_item && !is_mosaic_item;
+        width_scale.sensitive = has_item && !is_text_like_item && !is_mosaic_item;
         bool can_corner = item != null && item.type == "rect";
         corner_scale.sensitive = can_corner;
         corner_label.sensitive = can_corner;
-        shadow_check.sensitive = has_item;
+        shadow_check.sensitive = has_item && !is_mosaic_item;
+        block_scale.sensitive = is_mosaic_item;
         font_button.sensitive = is_text_like_item;
         text_scroll.sensitive = is_plain_text;
 
         if (item == null) {
-            // 选中了文字/序号工具但尚未放置对象时，线宽同样禁用
-            width_scale.sensitive = canvas.tool != Tool.TEXT && canvas.tool != Tool.NUMBER;
+            // 选中了文字/序号/马赛克工具但尚未放置对象时，线宽同样禁用
+            width_scale.sensitive = canvas.tool != Tool.TEXT && canvas.tool != Tool.NUMBER && canvas.tool != Tool.MOSAIC;
             shadow_dx_scale.sensitive = false;
             shadow_dy_scale.sensitive = false;
             shadow_blur_scale.sensitive = false;
@@ -1903,13 +2247,14 @@ public class MarkWindow : ApplicationWindow {
         current_stroke = item.stroke;
         width_scale.set_value(item.line_width);
         corner_scale.set_value(item.corner_radius / 10.0);
+        block_scale.set_value(item.block_size);
         shadow_check.active = item.shadow;
         shadow_dx_scale.set_value(item.shadow_dx);
         shadow_dy_scale.set_value(item.shadow_dy);
         shadow_blur_scale.set_value(item.shadow_blur);
-        shadow_dx_scale.sensitive = item.shadow;
-        shadow_dy_scale.sensitive = item.shadow;
-        shadow_blur_scale.sensitive = item.shadow;
+        shadow_dx_scale.sensitive = item.shadow && !is_mosaic_item;
+        shadow_dy_scale.sensitive = item.shadow && !is_mosaic_item;
+        shadow_blur_scale.sensitive = item.shadow && !is_mosaic_item;
         syncing_props = false;
         update_font_label();
         syncing_text = true;
@@ -1921,6 +2266,7 @@ public class MarkWindow : ApplicationWindow {
         if (syncing_props) return;
         var item = canvas.selected_item();
         if (item == null) return;
+        record_property_undo();
         item.shadow = shadow_check.active;
         item.shadow_dx = Math.round(shadow_dx_scale.get_value());
         item.shadow_dy = Math.round(shadow_dy_scale.get_value());
@@ -1962,6 +2308,7 @@ public class MarkWindow : ApplicationWindow {
         current_fill = rgba;
         var item = canvas.selected_item();
         if (item != null) {
+            record_property_undo();
             item.fill = rgba;
             mark_dirty();
             canvas.queue_draw();
@@ -2016,8 +2363,10 @@ public class MarkWindow : ApplicationWindow {
     }
 
     private void apply_stroke() {
+        if (syncing_props) return;
         var item = canvas.selected_item();
         if (item == null) return;
+        record_property_undo();
         item.stroke = stroke_button.rgba;
         current_stroke = item.stroke;
         mark_dirty();
@@ -2028,6 +2377,7 @@ public class MarkWindow : ApplicationWindow {
         if (syncing_props) return;
         var item = canvas.selected_item();
         if (item == null || item.is_text_like()) return;
+        record_property_undo();
         item.line_width = Math.round(width_scale.get_value());
         mark_dirty();
         canvas.queue_draw();
@@ -2037,9 +2387,58 @@ public class MarkWindow : ApplicationWindow {
         if (syncing_props) return;
         var item = canvas.selected_item();
         if (item == null || item.type != "rect") return;
+        record_property_undo();
         item.corner_radius = Math.round(corner_scale.get_value()) * 10;
         mark_dirty();
         canvas.queue_draw();
+    }
+
+    private void apply_block_size() {
+        if (syncing_props) return;
+        var item = canvas.selected_item();
+        if (item == null || item.type != "mosaic") return;
+        record_property_undo();
+        item.block_size = Math.round(block_scale.get_value());
+        mark_dirty();
+        canvas.queue_draw();
+    }
+
+    // 滑块拖动、取色与连续输入合并为一个撤销步骤：第一次修改前存快照，停止操作后结束合并。
+    private void record_property_undo() {
+        if (property_undo_source != 0) {
+            GLib.Source.remove(property_undo_source);
+        } else {
+            canvas.push_undo_snapshot();
+        }
+        property_undo_source = GLib.Timeout.add(450, () => {
+            property_undo_source = 0;
+            return false;
+        });
+    }
+
+    private void cancel_property_undo_timer() {
+        if (property_undo_source != 0) {
+            GLib.Source.remove(property_undo_source);
+            property_undo_source = 0;
+        }
+    }
+
+    private void update_undo_redo_buttons() {
+        if (undo_button == null || redo_button == null) return;
+        undo_button.sensitive = canvas.can_undo();
+        redo_button.sensitive = canvas.can_redo();
+    }
+
+    private void trigger_undo() {
+        cancel_property_undo_timer();
+        canvas.undo();
+        update_undo_redo_buttons();
+    }
+
+    private void trigger_redo() {
+        cancel_property_undo_timer();
+        canvas.redo();
+        update_undo_redo_buttons();
     }
 
     private void update_font_label() {
@@ -2064,6 +2463,7 @@ public class MarkWindow : ApplicationWindow {
                 if (desc == null) return;
                 var target = canvas.selected_item();
                 if (target == null || target.id != target_id) return;
+                record_property_undo();
                 target.font_desc = normalize_font(desc.to_string());
                 current_text_font_desc = target.font_desc;
                 target.measure_text(canvas);
@@ -2086,6 +2486,7 @@ public class MarkWindow : ApplicationWindow {
         if (raw.has_suffix("\n")) raw = raw.substring(0, raw.length - 1);
 
         var fixed = repair_text(raw);
+        if (fixed != item.text) record_property_undo();
         item.text = fixed;
         if (fixed != raw) {
             syncing_text = true;
@@ -2369,8 +2770,137 @@ private static void gdk_warning_filter(string? domain, LogLevelFlags levels, str
     stderr.printf("(vector-mark): %s-WARNING **: %s\n", domain ?? "Gdk", message);
 }
 
+// 无窗口自测：覆盖马赛克像素效果、工程序列化与撤销/重做核心逻辑。
+private static int run_self_tests() {
+    Gtk.init();
+    var gesture_canvas = new MarkCanvas();
+    string gesture_error = gesture_canvas.run_mosaic_gesture_test();
+    if (gesture_error != "") {
+        stderr.printf("self-test: gesture mosaic failed: %s\n", gesture_error);
+        return 1;
+    }
+
+    string dir = GLib.Path.build_filename("/tmp", "vector-mark-selftest-%u".printf(Random.next_int()));
+    DirUtils.create_with_parents(dir, 0700);
+
+    var bg = new Pixbuf(Colorspace.RGB, false, 8, 40, 40);
+    bg.fill(0xffffffffu); // RGBA 白底
+    unowned uint8[] raw = bg.get_pixels();
+    int stride = bg.get_rowstride();
+    int channels = bg.get_n_channels();
+    for (int y = 20; y < 40; y++) {
+        for (int x = 0; x < 40; x++) {
+            int offset = y * stride + x * channels;
+            raw[offset] = 0;
+            raw[offset + 1] = 0;
+            raw[offset + 2] = 0;
+            raw[offset + 3] = 255;
+        }
+    }
+    string bg_path = GLib.Path.build_filename(dir, "bg.png");
+    try {
+        bg.save(bg_path, "png");
+        var canvas = new MarkCanvas();
+        canvas.load_background(File.new_for_path(bg_path));
+        if (canvas.can_undo() || canvas.can_redo()) {
+            stderr.printf("self-test: loading background must clear history\n");
+            return 1;
+        }
+
+        var mosaic = new MarkItem("mosaic");
+        mosaic.x = 0;
+        mosaic.y = 0;
+        mosaic.w = 20;
+        mosaic.h = 40;
+        mosaic.block_size = 40;
+        if (mosaic.shadow) {
+            stderr.printf("self-test: mosaic shadow must default off\n");
+            return 1;
+        }
+
+        canvas.push_undo_snapshot();
+        mosaic.selected = true;
+        MarkItem[] with_mosaic = canvas.items;
+        with_mosaic += mosaic;
+        canvas.items = with_mosaic;
+        string png_path = GLib.Path.build_filename(dir, "out.png");
+        canvas.export_png(File.new_for_path(png_path));
+        var rendered = new Pixbuf.from_file(png_path);
+        unowned uint8[] out_raw = rendered.get_pixels();
+        int out_stride = rendered.get_rowstride();
+        int inside = 10 * out_stride + 10 * channels; // 马赛克内：半白半黑混合成灰色
+        int outside = 10 * out_stride + 30 * channels; // 马赛克外：仍为白色
+        int gray = out_raw[inside];
+        if (gray < 80 || gray > 175 || out_raw[outside] < 245) {
+            stderr.printf("self-test: unexpected mosaic pixels inside=%d outside=%d\n", gray, out_raw[outside]);
+            return 1;
+        }
+
+        canvas.push_undo_snapshot();
+        mosaic.block_size = 8;
+        canvas.undo();
+        if (canvas.selected_item() == null || Math.fabs(canvas.selected_item().block_size - 40) > 0.01) {
+            stderr.printf("self-test: undo property failed\n");
+            return 1;
+        }
+        canvas.redo();
+        if (canvas.items.length != 1 || Math.fabs(canvas.items[0].block_size - 8) > 0.01) {
+            stderr.printf("self-test: redo property failed\n");
+            return 1;
+        }
+
+        string project_path = GLib.Path.build_filename(dir, "test.vmark");
+        canvas.save_project(File.new_for_path(project_path));
+        var loaded = new MarkCanvas();
+        loaded.load_project(File.new_for_path(project_path));
+        if (loaded.items.length != 1 || loaded.items[0].type != "mosaic" ||
+            Math.fabs(loaded.items[0].block_size - 8) > 0.01 || loaded.items[0].shadow) {
+            stderr.printf("self-test: project roundtrip failed\n");
+            return 1;
+        }
+
+        var loaded_item = loaded.items[0];
+        loaded_item.selected = true;
+        loaded.delete_selected();
+        if (loaded.items.length != 0 || !loaded.can_undo()) {
+            stderr.printf("self-test: delete failed\n");
+            return 1;
+        }
+        loaded.undo();
+        if (loaded.items.length != 1 || loaded.items[0].selected == false) {
+            stderr.printf("self-test: undo delete failed\n");
+            return 1;
+        }
+        loaded.redo();
+        if (loaded.items.length != 0) {
+            stderr.printf("self-test: redo delete failed\n");
+            return 1;
+        }
+
+        // 同时实例化完整窗口（含标题栏撤销/重做按钮、马赛克工具与属性行），检查 UI 构建。
+        var app = new VectorMarkApplication();
+        app.register();
+        var window = new MarkWindow(app);
+        window.close();
+
+        FileUtils.remove(bg_path);
+        FileUtils.remove(png_path);
+        FileUtils.remove(project_path);
+        DirUtils.remove(dir);
+        stdout.printf("SELF-TEST PASS: mosaic rendering, project roundtrip, undo/redo\n");
+        return 0;
+    } catch (Error e) {
+        stderr.printf("self-test error: %s\n", e.message);
+        return 1;
+    }
+}
+
 public static int main(string[] args) {
     GLib.Log.set_handler("Gdk", LogLevelFlags.LEVEL_WARNING, gdk_warning_filter);
+
+    for (int i = 1; i < args.length; i++) {
+        if (args[i] == "--self-test") return run_self_tests();
+    }
 
     // 先按用户 locale 生效，再绑定翻译域（GTK 初始化时还会再设一次，无副作用）
     GLib.Intl.setlocale(GLib.LocaleCategory.ALL, "");

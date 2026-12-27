@@ -4,9 +4,11 @@ Priority: optional
 Maintainer: eexpress <eexpress@users.noreply.github.com>
 Build-Depends: debhelper-compat (= 13),
  meson,
+ ninja-build,
  valac,
  pkgconf,
  gettext,
+ xvfb,
  libgtk-4-dev,
  libcairo2-dev,
  libgdk-pixbuf-2.0-dev,
@@ -23,7 +25,7 @@ Description: GTK4 vector annotation tool for screenshots
  by Shutter. It opens existing screenshots, draws vector shapes and text on
  them, and exports the result as a PNG at the original image resolution.
  .
- Supported items include rectangles, ellipses, lines, arrows, text and sequence
- markers, with stroke/fill colors, shadows, resize handles and .vmark project
- files. The interface is translated into Simplified Chinese, English, French,
+ Supported items include rectangles, ellipses, lines, arrows, text, sequence
+ markers and mosaic, with undo/redo, stroke/fill colors, shadows, resize handles
+ and .vmark project files. The interface is translated into Simplified Chinese, English, French,
  German, Japanese and Korean.

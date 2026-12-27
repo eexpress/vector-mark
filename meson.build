@@ -1,5 +1,5 @@
 project('vector-mark', ['vala', 'c'],
-  version: '0.3.0',
+  version: '0.3.1',
   meson_version: '>= 1.0',
   default_options: ['warning_level=2', 'buildtype=debugoptimized']
 )
@@ -32,7 +32,7 @@ config_vala = configure_file(
   configuration: config
 )
 
-executable('vector-mark',
+vm_exe = executable('vector-mark',
   'vector-mark.vala',
   config_vala,
   dependencies: [gtk_dep, cairo_dep, pixbuf_dep, pango_dep, pangocairo_dep, m_dep],
@@ -40,6 +40,8 @@ executable('vector-mark',
   c_args: ['-DGETTEXT_PACKAGE="' + translation_domain + '"'],
   install: true
 )
+
+test('core-self-test', vm_exe, args: ['--self-test'])
 
 subdir('po')
 

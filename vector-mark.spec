@@ -1,7 +1,7 @@
 %define debug_package %{nil}
 
 Name:           vector-mark
-Version:        0.3.0
+Version:        0.3.1
 Release:        1%{?dist}
 Summary:        GTK4 vector annotation tool for screenshots, inspired by Shutter
 
@@ -20,13 +20,14 @@ BuildRequires:  pkgconfig(pango)
 BuildRequires:  pkgconfig(pangocairo)
 BuildRequires:  desktop-file-utils
 BuildRequires:  gettext
+BuildRequires:  xorg-x11-server-Xvfb
 
 Requires:       gtk4
 Requires:       adwaita-icon-theme
 
 %description
 Vector Mark 是一个用 Vala + GTK4 + Cairo 写的轻量矢量标注工具：
-打开截图，在图上画矩形、椭圆、直线、箭头和文字，按原图分辨率导出 PNG。
+打开截图，在图上画矩形、椭圆、直线、箭头、文字和马赛克，按原图分辨率导出 PNG。
 
 它的操作方式参照 2009 年起流行的截图工具 Shutter——把“打开一张图、
 用矢量图元把要说的东西标出来、导出”压缩在同一个窗口里。图形以矢量对象
@@ -45,6 +46,11 @@ Vector Mark 是一个用 Vala + GTK4 + Cairo 写的轻量矢量标注工具：
 
 %check
 desktop-file-validate %{buildroot}%{_datadir}/applications/vector-mark.desktop
+if command -v xvfb-run >/dev/null 2>&1; then
+    xvfb-run -a %{buildroot}%{_bindir}/vector-mark --self-test
+else
+    %{buildroot}%{_bindir}/vector-mark --self-test
+fi
 
 %files -f %{name}.lang
 %license LICENSE
@@ -56,6 +62,19 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/vector-mark.desktop
 %{_datadir}/mime/packages/vector-mark-mime.xml
 
 %changelog
+* Sun Dec 27 2026 eexpress <eexpress@users.noreply.github.com> - 0.3.1-1
+- Release packages are built in CI on version tags and published to GitHub Releases
+- Run self-tests under Xvfb for headless RPM and Debian builds
+
+* Sun Dec 27 2026 eexpress <eexpress@users.noreply.github.com> - 0.3.0-3
+- Fix mosaic empty-looking regions: rasterize composited background and underlying items directly into the low-res block grid
+
+* Sun Dec 27 2026 eexpress <eexpress@users.noreply.github.com> - 0.3.0-2
+- Add mosaic tool with adjustable pixel block size (2-50 px), resize handles and .vmark persistence
+- Add header Undo/Redo buttons with Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y shortcuts
+- Cover placement, delete, move, resize and property edits with coalesced history snapshots (max 100 steps)
+- Add six-language translations for new UI strings and built-in core self-test (--self-test)
+
 * Fri Dec 25 2026 eexpress <eexpress@users.noreply.github.com> - 0.3.0-1
 - Add gettext i18n: Simplified Chinese, English, French, German, Japanese and Korean
 - Translate all UI strings (toolbar, property panel, status messages, dialogs, file filters)

@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vector-mark 0.3.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-25 11:17+0800\n"
+"POT-Creation-Date: 2026-12-25 16:49+0800\n"
 "PO-Revision-Date: 2026-12-25 16:00+0800\n"
 "Last-Translator: eexpress <eexpress@users.noreply.github.com>\n"
 "Language-Team: zh_CN\n"
@@ -12,260 +12,288 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-#: vector-mark.vala:717
+#: vector-mark.vala:849
 msgid "已删除选中对象"
 msgstr "已删除选中对象"
 
-#: vector-mark.vala:766
+#: vector-mark.vala:879
+msgid "已撤销"
+msgstr "已撤销"
+
+#: vector-mark.vala:888
+msgid "已重做"
+msgstr "已重做"
+
+#: vector-mark.vala:975
 #, c-format
 msgid "已打开图片：%s"
 msgstr "已打开图片：%s"
 
-#: vector-mark.vala:774
+#: vector-mark.vala:983
 #, c-format
 msgid "PNG 已导出：%s"
 msgstr "PNG 已导出：%s"
 
-#: vector-mark.vala:810
+#: vector-mark.vala:1020
 #, c-format
 msgid "工程已保存：%s"
 msgstr "工程已保存：%s"
 
-#: vector-mark.vala:865
+#: vector-mark.vala:1077
 #, c-format
 msgid "工程已打开：%s"
 msgstr "工程已打开：%s"
 
-#: vector-mark.vala:1137
+#: vector-mark.vala:1352
 msgid "序号最多 9 个（❶–❾），请先删除部分序号后再添加"
 msgstr "序号最多 9 个（❶–❾），请先删除部分序号后再添加"
 
-#: vector-mark.vala:1153
+#: vector-mark.vala:1369
 #, c-format
 msgid "已放置序号 %s，已切回选择工具"
 msgstr "已放置序号 %s，已切回选择工具"
 
-#: vector-mark.vala:1224
+#: vector-mark.vala:1445
 msgid "已调整图形大小"
 msgstr "已调整图形大小"
 
-#: vector-mark.vala:1388 vector-mark.vala:2081
+#: vector-mark.vala:1617 vector-mark.vala:2410
 msgid "打开图片"
 msgstr "打开图片"
 
-#: vector-mark.vala:1393 vector-mark.vala:2102
+#: vector-mark.vala:1622 vector-mark.vala:2431
 msgid "打开工程"
 msgstr "打开工程"
 
-#: vector-mark.vala:1398 vector-mark.vala:2208 vector-mark.vala:2227
+#: vector-mark.vala:1627 vector-mark.vala:2537 vector-mark.vala:2556
 msgid "保存工程"
 msgstr "保存工程"
 
-#: vector-mark.vala:1403 vector-mark.vala:2243
+#: vector-mark.vala:1632
+msgid "撤销（Ctrl+Z）"
+msgstr "撤销（Ctrl+Z）"
+
+#: vector-mark.vala:1637
+msgid "重做（Ctrl+Shift+Z / Ctrl+Y）"
+msgstr "重做（Ctrl+Shift+Z / Ctrl+Y）"
+
+#: vector-mark.vala:1642 vector-mark.vala:2572
 msgid "导出 PNG"
 msgstr "导出 PNG"
 
-#: vector-mark.vala:1419
+#: vector-mark.vala:1658
 msgid "选择"
 msgstr "选择"
 
-#: vector-mark.vala:1420
+#: vector-mark.vala:1659
 msgid "矩形"
 msgstr "矩形"
 
-#: vector-mark.vala:1421
+#: vector-mark.vala:1660
 msgid "椭圆"
 msgstr "椭圆"
 
-#: vector-mark.vala:1422
+#: vector-mark.vala:1661
 msgid "直线"
 msgstr "直线"
 
-#: vector-mark.vala:1423
+#: vector-mark.vala:1662
 msgid "箭头"
 msgstr "箭头"
 
-#: vector-mark.vala:1424
+#: vector-mark.vala:1663
 msgid "文字"
 msgstr "文字"
 
-#: vector-mark.vala:1425
+#: vector-mark.vala:1664
 msgid "序号"
 msgstr "序号"
 
-#: vector-mark.vala:1511
+#: vector-mark.vala:1665
+msgid "马赛克"
+msgstr "马赛克"
+
+#: vector-mark.vala:1751
 msgid "不透明度"
 msgstr "不透明度"
 
-#: vector-mark.vala:1534
+#: vector-mark.vala:1774
 msgid "填充色（可调不透明度）"
 msgstr "填充色（可调不透明度）"
 
-#: vector-mark.vala:1541
+#: vector-mark.vala:1781
 msgid "填充色"
 msgstr "填充色"
 
-#: vector-mark.vala:1548
+#: vector-mark.vala:1788
 msgid "描边色"
 msgstr "描边色"
 
-#: vector-mark.vala:1552
+#: vector-mark.vala:1792
 msgid "线宽"
 msgstr "线宽"
 
-#: vector-mark.vala:1555
+#: vector-mark.vala:1795
 msgid "方框圆角档位（0–9，0 为直角，内部圆角半径 = 档位 × 10 像素）"
 msgstr "方框圆角档位（0–9，0 为直角，内部圆角半径 = 档位 × 10 像素）"
 
-#: vector-mark.vala:1557
+#: vector-mark.vala:1797
 msgid "圆角"
 msgstr "圆角"
 
-#: vector-mark.vala:1560
+#: vector-mark.vala:1800 vector-mark.vala:1803
+msgid "马赛克颗粒边长（像素）"
+msgstr "马赛克颗粒边长（像素）"
+
+#: vector-mark.vala:1802
+msgid "颗粒大小"
+msgstr "颗粒大小"
+
+#: vector-mark.vala:1806
 msgid "启用阴影"
 msgstr "启用阴影"
 
-#: vector-mark.vala:1562
+#: vector-mark.vala:1808
 msgid "阴影"
 msgstr "阴影"
 
-#: vector-mark.vala:1565 vector-mark.vala:1572
+#: vector-mark.vala:1811 vector-mark.vala:1818
 msgid "阴影偏移 X"
 msgstr "阴影偏移 X"
 
-#: vector-mark.vala:1568 vector-mark.vala:1574
+#: vector-mark.vala:1814 vector-mark.vala:1820
 msgid "阴影偏移 Y"
 msgstr "阴影偏移 Y"
 
-#: vector-mark.vala:1571
+#: vector-mark.vala:1817
 msgid "阴影 X"
 msgstr "阴影 X"
 
-#: vector-mark.vala:1573
+#: vector-mark.vala:1819
 msgid "阴影 Y"
 msgstr "阴影 Y"
 
-#: vector-mark.vala:1577
+#: vector-mark.vala:1823
 msgid "阴影模糊半径"
 msgstr "阴影模糊半径"
 
-#: vector-mark.vala:1579
+#: vector-mark.vala:1825
 msgid "模糊"
 msgstr "模糊"
 
-#: vector-mark.vala:1580
+#: vector-mark.vala:1826
 msgid "阴影模糊"
 msgstr "阴影模糊"
 
 #. 不再用 Gtk.FontButton：4.24 里它包着 FontDialogButton，打开的选择器里字体列表是空的
 #. （实测 ListView model=0）。改成普通按钮 + Gtk.FontDialog.choose_font()，走系统选择器，
 #. 列表能正常列出 250+ 个字体族。
-#: vector-mark.vala:1586 vector-mark.vala:2011
+#: vector-mark.vala:1832 vector-mark.vala:2338
 msgid "选择字体"
 msgstr "选择字体"
 
-#: vector-mark.vala:1594
+#: vector-mark.vala:1840
 msgid "字体"
 msgstr "字体"
 
-#: vector-mark.vala:1607
+#: vector-mark.vala:1853
 msgid "文字内容"
 msgstr "文字内容"
 
-#: vector-mark.vala:1618
+#: vector-mark.vala:1864
 msgid "准备就绪"
 msgstr "准备就绪"
 
-#: vector-mark.vala:1773
+#: vector-mark.vala:2042
 msgid "放大（滚轮上滚）"
 msgstr "放大（滚轮上滚）"
 
-#: vector-mark.vala:1782
+#: vector-mark.vala:2051
 msgid "滚轮缩放，中键拖动平移"
 msgstr "滚轮缩放，中键拖动平移"
 
-#: vector-mark.vala:1786
+#: vector-mark.vala:2055
 msgid "缩小（滚轮下滚）"
 msgstr "缩小（滚轮下滚）"
 
-#: vector-mark.vala:1794
+#: vector-mark.vala:2063
 msgid "适应窗口"
 msgstr "适应窗口"
 
-#: vector-mark.vala:1802
+#: vector-mark.vala:2071
 msgid "恢复 100%"
 msgstr "恢复 100%"
 
-#: vector-mark.vala:2068
+#: vector-mark.vala:2397
 msgid "图片"
 msgstr "图片"
 
-#: vector-mark.vala:2075
+#: vector-mark.vala:2404
 msgid "Vector Mark 工程"
 msgstr "Vector Mark 工程"
 
-#: vector-mark.vala:2081 vector-mark.vala:2102
+#: vector-mark.vala:2410 vector-mark.vala:2431
 msgid "打开"
 msgstr "打开"
 
-#: vector-mark.vala:2081 vector-mark.vala:2102 vector-mark.vala:2144
-#: vector-mark.vala:2208 vector-mark.vala:2227 vector-mark.vala:2243
+#: vector-mark.vala:2410 vector-mark.vala:2431 vector-mark.vala:2473
+#: vector-mark.vala:2537 vector-mark.vala:2556 vector-mark.vala:2572
 msgid "取消"
 msgstr "取消"
 
-#: vector-mark.vala:2092
+#: vector-mark.vala:2421
 #, c-format
 msgid "打开图片失败：%s"
 msgstr "打开图片失败：%s"
 
-#: vector-mark.vala:2113 vector-mark.vala:2274
+#: vector-mark.vala:2442 vector-mark.vala:2603
 #, c-format
 msgid "打开工程失败：%s"
 msgstr "打开工程失败：%s"
 
-#: vector-mark.vala:2142
+#: vector-mark.vala:2471
 msgid "保存更改？"
 msgstr "保存更改？"
 
-#: vector-mark.vala:2143
+#: vector-mark.vala:2472
 msgid "当前工程有尚未保存的修改，退出前要先保存吗？"
 msgstr "当前工程有尚未保存的修改，退出前要先保存吗？"
 
-#: vector-mark.vala:2144
+#: vector-mark.vala:2473
 msgid "不保存"
 msgstr "不保存"
 
-#: vector-mark.vala:2144 vector-mark.vala:2208 vector-mark.vala:2227
+#: vector-mark.vala:2473 vector-mark.vala:2537 vector-mark.vala:2556
 msgid "保存"
 msgstr "保存"
 
-#: vector-mark.vala:2180
+#: vector-mark.vala:2509
 #, c-format
 msgid "保存工程失败：%s"
 msgstr "保存工程失败：%s"
 
-#: vector-mark.vala:2181
+#: vector-mark.vala:2510
 msgid "保存工程失败"
 msgstr "保存工程失败"
 
-#: vector-mark.vala:2183
+#: vector-mark.vala:2512
 msgid "确定"
 msgstr "确定"
 
-#: vector-mark.vala:2243
+#: vector-mark.vala:2572
 msgid "导出"
 msgstr "导出"
 
-#: vector-mark.vala:2245
+#: vector-mark.vala:2574
 msgid "PNG 图片"
 msgstr "PNG 图片"
 
-#: vector-mark.vala:2256
+#: vector-mark.vala:2585
 #, c-format
 msgid "导出 PNG 失败：%s"
 msgstr "导出 PNG 失败：%s"
 
-#: vector-mark.vala:2293
+#: vector-mark.vala:2622
 #, c-format
 msgid "无法打开文件：%s"
 msgstr "无法打开文件：%s"

@@ -1,3 +1,10 @@
+vector-mark (0.3.1-1) stonking; urgency=medium
+
+  * Add mosaic annotation tool and header Undo/Redo with keyboard shortcuts.
+  * Run test suite under Xvfb; release packages built by GitHub Actions.
+
+ -- eexpress <eexpress@users.noreply.github.com>  Sun, 27 Dec 2026 12:45:00 +0800
+
 vector-mark (0.3.0-1) stonking; urgency=medium
 
   * Initial Debian/Ubuntu package for Vector Mark 0.3.0.

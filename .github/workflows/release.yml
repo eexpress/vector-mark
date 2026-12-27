@@ -1,0 +1,231 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的已有注解标签（例如 v0.3.1）'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  verify:
+    name: 校验标签、CHANGELOG 并生成 Release 说明
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+
+      - name: 拉取并校验注解标签、提取 CHANGELOG
+        run: |
+          set -euo pipefail
+          git fetch --force origin "+refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
+          python3 .github/scripts/prepare_release.py \
+            --tag "$RELEASE_TAG" \
+            --check-tag-object \
+            --output release-notes.md
+
+      - name: 上传 Release 说明片段
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+          retention-days: 1
+
+  build-rpm:
+    name: 在 Fedora 45 构建 RPM
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+
+      - name: 在 fedora:45 容器内构建并测试 RPM
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_TAG#v}"
+          mkdir -p out-rpm
+          docker run --rm -i \
+            -e VERSION="$VERSION" \
+            -v "$GITHUB_WORKSPACE:/src:ro" \
+            -v "$GITHUB_WORKSPACE/out-rpm:/out" \
+            fedora:45 bash -euxo pipefail <<'RPM_CONTAINER_EOF'
+          dnf install -y --setopt=install_weak_deps=False \
+            git-core tar gzip patch rpm-build redhat-rpm-config rpmdevtools \
+            meson ninja-build gcc vala pkgconf-pkg-config \
+            gtk4-devel cairo-devel gdk-pixbuf2-devel pango-devel \
+            gettext desktop-file-utils xorg-x11-server-Xvfb
+          git config --global --add safe.directory /src
+          rpmdev-setuptree
+          git -C /src archive --format=tar.gz \
+            --prefix="vector-mark-${VERSION}/" \
+            -o "$HOME/rpmbuild/SOURCES/vector-mark-${VERSION}.tar.gz" HEAD
+          cp /src/vector-mark.spec "$HOME/rpmbuild/SPECS/vector-mark.spec"
+          rpmbuild -ba "$HOME/rpmbuild/SPECS/vector-mark.spec"
+          mapfile -t rpms < <(find "$HOME/rpmbuild/RPMS/x86_64" -maxdepth 1 -type f -name "vector-mark-${VERSION}-*.x86_64.rpm" | sort)
+          test "${#rpms[@]}" -eq 1
+          cp "${rpms[0]}" /out/
+          rpm -qp --info "${rpms[0]}"
+          RPM_CONTAINER_EOF
+          ls -lh out-rpm
+
+      - name: 上传 RPM 构件
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpm-package
+          path: out-rpm/*.rpm
+          retention-days: 1
+
+  build-deb:
+    name: 在 Ubuntu 26.10 构建 DEB
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+
+      - name: 在 ubuntu:26.10 容器内构建并测试 DEB
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_TAG#v}"
+          mkdir -p out-deb
+          docker run --rm -i \
+            -e VERSION="$VERSION" \
+            -v "$GITHUB_WORKSPACE:/src:ro" \
+            -v "$GITHUB_WORKSPACE/out-deb:/out" \
+            ubuntu:26.10 bash -euxo pipefail <<'DEB_CONTAINER_EOF'
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git tar gzip xz-utils build-essential dpkg-dev \
+            debhelper-compat meson ninja-build valac pkgconf gettext xvfb \
+            libgtk-4-dev libcairo2-dev libgdk-pixbuf-2.0-dev libpango1.0-dev \
+            desktop-file-utils
+          git config --global --add safe.directory /src
+          mkdir -p /tmp/build-src
+          git -C /src archive HEAD | tar -x -C /tmp/build-src
+          cd /tmp/build-src
+          dpkg-buildpackage -us -uc -b
+          mapfile -t debs < <(find /tmp -maxdepth 1 -type f -name "vector-mark_${VERSION}-*_$(dpkg --print-architecture).deb" ! -name '*dbgsym*' | sort)
+          test "${#debs[@]}" -eq 1
+          cp "${debs[0]}" /out/
+          dpkg-deb --info "${debs[0]}"
+          DEB_CONTAINER_EOF
+          ls -lh out-deb
+
+      - name: 上传 DEB 构件
+        uses: actions/upload-artifact@v4
+        with:
+          name: deb-package
+          path: out-deb/*.deb
+          retention-days: 1
+
+  release:
+    name: 创建或更新 GitHub Release
+    needs: [build-rpm, build-deb]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: 下载说明和两个云端安装包构件
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: dist/notes
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: rpm-package
+          path: dist/rpm
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: deb-package
+          path: dist/deb
+
+      - name: 组装 Release 正文、校验构件并发布
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_TAG#v}"
+          mapfile -t rpms < <(find dist/rpm -maxdepth 1 -type f -name '*.rpm' | sort)
+          mapfile -t debs < <(find dist/deb -maxdepth 1 -type f -name '*.deb' | sort)
+          test "${#rpms[@]}" -eq 1
+          test "${#debs[@]}" -eq 1
+          [[ "$(basename "${rpms[0]}")" == vector-mark-${VERSION}-*.fc45.x86_64.rpm ]]
+          [[ "$(basename "${debs[0]}")" == vector-mark_${VERSION}-*_amd64.deb ]]
+
+          mkdir -p dist/packages
+          cp "${rpms[0]}" "${debs[0]}" dist/packages/
+          (cd dist/packages && sha256sum ./*.rpm ./*.deb > SHA256SUMS)
+
+          RPM_NAME="$(basename "${rpms[0]}")"
+          DEB_NAME="$(basename "${debs[0]}")"
+          BASE_URL="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}"
+          cp dist/notes/release-notes.md dist/release-notes.md
+          cat >> dist/release-notes.md <<NOTES_EOF
+
+          ---
+
+          ## 安装包（CI 云端构建）
+
+          - **Fedora 45（x86_64）**：\`vector-mark-${VERSION}-1.fc45.x86_64.rpm\`
+          - **Ubuntu 26.10（amd64）**：\`vector-mark_${VERSION}-1_amd64.deb\`
+          - \`SHA256SUMS\` 可用于下载后校验文件完整性。
+
+          ### 直接安装（复制到终端执行）
+
+          Fedora 45：
+          \`\`\`bash
+          sudo dnf install ${BASE_URL}/${RPM_NAME}
+          \`\`\`
+
+          Ubuntu 26.10：
+          \`\`\`bash
+          wget ${BASE_URL}/${DEB_NAME}
+          sudo apt install ./${DEB_NAME}
+          \`\`\`
+
+          ### 发布来源
+
+          - 标签：\`${RELEASE_TAG}\`（附注标签）
+          - 构建：GitHub Actions 分别在官方 \`fedora:45\` 与 \`ubuntu:26.10\` 容器内构建并测试
+          - 版本说明：来自 \`CHANGELOG.md\` 的 \`[${VERSION}]\` 小节
+          NOTES_EOF
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" \
+              --title "Vector Mark ${VERSION}" \
+              --notes-file dist/release-notes.md
+            gh release upload "$RELEASE_TAG" --clobber \
+              "dist/packages/${RPM_NAME}" \
+              "dist/packages/${DEB_NAME}" \
+              dist/packages/SHA256SUMS
+          else
+            gh release create "$RELEASE_TAG" \
+              --title "Vector Mark ${VERSION}" \
+              --notes-file dist/release-notes.md \
+              --verify-tag \
+              "dist/packages/${RPM_NAME}" \
+              "dist/packages/${DEB_NAME}" \
+              dist/packages/SHA256SUMS
+          fi
+
+          gh release view "$RELEASE_TAG" --json url,tagName,name,assets
