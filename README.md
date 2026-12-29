@@ -167,45 +167,11 @@ sudo ninja -C builddir install
 ./builddir/vector-mark 图片.png
 ```
 
-## 安装 RPM（本机手动打包）
-
-仓库里的 `vector-mark.spec` 可用于本机打包（正式发布的 RPM 由 GitHub Actions 构建，见下方「下载」）：
-
-```bash
-sudo dnf install rpm-build rpmdevtools desktop-file-utils xorg-x11-server-Xvfb
-rpmdev-setuptree
-git archive --format=tar.gz --prefix=vector-mark-0.4.0/ \
-    -o ~/rpmbuild/SOURCES/vector-mark-0.4.0.tar.gz HEAD
-cp vector-mark.spec ~/rpmbuild/SPECS/
-rpmbuild -ba ~/rpmbuild/SPECS/vector-mark.spec
-```
-
-产物在 `~/rpmbuild/RPMS/x86_64/`，安装：
-
-```bash
-sudo dnf install ~/rpmbuild/RPMS/x86_64/vector-mark-0.4.0-1.*.rpm
-```
-
 安装后应用菜单里会出现 **Vector Mark**，也可以直接命令行运行 `vector-mark`。
-
-## 安装 DEB（Ubuntu，本机手动打包）
-
-`debian/` 打包配置面向 **Ubuntu 26.10（Stonking Stingray）amd64**。正式发布的 DEB 同样由 CI 构建并上传到 Releases；本机从源码打包：
-
-```bash
-sudo apt install debhelper-compat build-essential meson ninja-build valac pkgconf gettext xvfb \
-    libgtk-4-dev libcairo2-dev libgdk-pixbuf-2.0-dev libpango1.0-dev
-dpkg-buildpackage -us -uc -b
-sudo apt install ../vector-mark_0.4.0-1_amd64.deb
-```
-
-`debian/rules` 会自动在 `xvfb-run` 下执行测试，因此无图形桌面的服务器或容器也能构建。
-
-> Ubuntu 26.10 的 DEB 链接 26.10 的 glibc / GTK4；Ubuntu 26.04 LTS 等旧版本建议在对应系统里按上面的命令重新打包。
 
 ## 下载（GitHub Releases 自动发布）
 
-两种安装包都由 GitHub Actions 在官方发行版容器内构建、测试并上传到 Releases，不再使用仓库里的本地 RPM/DEB：
+两种安装包都由 GitHub Actions 在官方发行版容器内构建、测试并上传到 Releases：
 
 - [最新 Release](https://github.com/eexpress/vector-mark/releases/latest)：在页面附件中下载
 - 一条命令安装 Fedora 45 RPM：

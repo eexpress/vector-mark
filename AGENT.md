@@ -51,14 +51,14 @@ ninja -C builddir
 xvfb-run -a meson test -C builddir                # 等价于 vector-mark --self-test
 ```
 
-打包：
+打包（本地只打 RPM；DEB 只在 CI 的 `ubuntu:26.10` 容器里构建，属于发版前的测试产物，本地不生成）：
 
 ```bash
-tar --exclude='./.git' --exclude='./builddir' -czf ~/rpmbuild/SOURCES/vector-mark-0.3.1.tar.gz \
+top=$(rpm --eval %_topdir)                                   # 顶层目录由 ~/.rpmmacros 的 %_topdir 决定
+tar --exclude='./.git' --exclude='./builddir' -czf "$top/SOURCES/vector-mark-0.3.1.tar.gz" \
     --transform "s,^\.,vector-mark-0.3.1," .
-cp vector-mark.spec ~/rpmbuild/SPECS/ && rpmbuild -ba ~/rpmbuild/SPECS/vector-mark.spec   # Fedora 45 本机
-
-cd ~/项目/vector-mark && ~/bin/ubuntu-26.10 deb                                          # Ubuntu 26.10（bwrap，无需 sudo）
+cp vector-mark.spec "$top/SPECS/" && rpmbuild -ba "$top/SPECS/vector-mark.spec"   # Fedora 45 本机
+rm -f "$top/SOURCES/vector-mark-0.3.1.tar.gz"                # tarball 只是中间产物，打完即删
 ```
 
 `%check` 与 `debian/rules` 的 `override_dh_auto_test` 都会在 `xvfb-run` 下跑 `--self-test`，所以**无图形界面的容器里也能构建**——新增测试时保持这一点。
