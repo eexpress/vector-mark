@@ -1,3 +1,11 @@
+vector-mark (0.4.1-1) stonking; urgency=medium
+
+  * Compact .vmark serialization using item id group names and only non-default, type-relevant keys.
+  * Drop images to replace the background without losing existing shapes; drop SVG files to import them.
+  * Center a two-line header title: bold Vector Mark above the background path with ~ home abbreviation.
+
+ -- eexpress <eexpress@users.noreply.github.com>  Tue, 29 Dec 2026 20:00:37 +0800
+
 vector-mark (0.4.0-1) stonking; urgency=medium
 
   * Add SVG import with aspect-locked corner scaling and 15-degree rotation.

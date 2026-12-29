@@ -674,6 +674,7 @@ public class MarkCanvas : DrawingArea {
     public signal void zoom_changed(double value);
     public signal void modified(); // 画布内容被用户修改（非选择/缩放/加载）时发出
     public signal void history_changed();
+    public signal void background_changed();
 
     public MarkItem[] items = {};
     public Pixbuf? background = null;
@@ -1275,7 +1276,21 @@ public class MarkCanvas : DrawingArea {
         draft = null;
         clear_history();
         reset_view();
+        background_changed.emit();
         selection_changed.emit();
+        queue_draw();
+        status_changed.emit(tr("已打开图片：%s").printf(path));
+    }
+
+    // 拖放图片替换背景：保留已放置的图形及其坐标，只更新底图与标题栏文件名。
+    public void replace_background(File file) throws Error {
+        var path = file.get_path();
+        var pb = new Pixbuf.from_file(path);
+        background = pb;
+        background_path = path;
+        reset_view();
+        background_changed.emit();
+        modified.emit();
         queue_draw();
         status_changed.emit(tr("已打开图片：%s").printf(path));
     }
@@ -1313,42 +1328,82 @@ public class MarkCanvas : DrawingArea {
         status_changed.emit(tr("PNG 已导出：%s").printf(file.get_path()));
     }
 
+    private static bool rgba_differs(RGBA a, RGBA b) {
+        return Math.fabs(a.red - b.red) > 1e-6 ||
+               Math.fabs(a.green - b.green) > 1e-6 ||
+               Math.fabs(a.blue - b.blue) > 1e-6 ||
+               Math.fabs(a.alpha - b.alpha) > 1e-6;
+    }
+
+    private static void set_double_changed(KeyFile kf, string group, string key, double value, double def) {
+        if (Math.fabs(value - def) > 1e-6) kf.set_double(group, key, value);
+    }
+
     public void save_project(File file) throws Error {
         var kf = new KeyFile();
-        kf.set_string("project", "version", "1");
+        kf.set_string("project", "version", "2");
         kf.set_string("background", "path", background_path);
         kf.set_integer("background", "width", doc_width());
         kf.set_integer("background", "height", doc_height());
 
+        var defaults = new MarkItem("rect", false);
+        RGBA stroke_default = {};
+        stroke_default.parse("#e53935");
+        RGBA fill_default = {};
+        fill_default.parse("#1e88e533");
+
         for (int i = 0; i < items.length; i++) {
             var item = items[i];
-            var section = "item-%d".printf(i);
-            kf.set_string(section, "id", item.id);
+            // 分组名直接复用 id，避免 [item-0] 与 id=item-1 两套编号不一致。
+            var section = item.id;
             kf.set_string(section, "type", item.type);
-            kf.set_double(section, "x", item.x);
-            kf.set_double(section, "y", item.y);
-            kf.set_double(section, "w", item.w);
-            kf.set_double(section, "h", item.h);
-            kf.set_double(section, "x1", item.x1);
-            kf.set_double(section, "y1", item.y1);
-            kf.set_double(section, "x2", item.x2);
-            kf.set_double(section, "y2", item.y2);
-            kf.set_string(section, "stroke", item.stroke.to_string());
-            kf.set_string(section, "fill", item.fill.to_string());
-            kf.set_double(section, "line_width", item.line_width);
-            kf.set_double(section, "corner_radius", item.corner_radius);
-            kf.set_double(section, "block_size", item.block_size);
-            kf.set_boolean(section, "shadow", item.shadow);
-            kf.set_double(section, "shadow_dx", item.shadow_dx);
-            kf.set_double(section, "shadow_dy", item.shadow_dy);
-            kf.set_double(section, "shadow_blur", item.shadow_blur);
-            kf.set_string(section, "font", item.font_desc);
-            kf.set_string(section, "text", item.text);
-            kf.set_double(section, "rotation", item.rotation);
+
+            // 只写当前类型用到的几何属性，且值为 0 时保持默认即可。
+            if (!item.is_line_like()) {
+                set_double_changed(kf, section, "x", item.x, 0);
+                set_double_changed(kf, section, "y", item.y, 0);
+                set_double_changed(kf, section, "w", item.w, 0);
+                set_double_changed(kf, section, "h", item.h, 0);
+            } else {
+                set_double_changed(kf, section, "x1", item.x1, 0);
+                set_double_changed(kf, section, "y1", item.y1, 0);
+                set_double_changed(kf, section, "x2", item.x2, 0);
+                set_double_changed(kf, section, "y2", item.y2, 0);
+            }
+
+            bool has_stroke = item.type != "mosaic" && item.type != "svg";
+            bool has_fill = item.type == "rect" || item.type == "ellipse";
+            bool has_width = item.type == "rect" || item.type == "ellipse" || item.is_line_like();
+            bool has_shadow = has_stroke;
+
+            if (has_stroke && rgba_differs(item.stroke, stroke_default)) {
+                kf.set_string(section, "stroke", item.stroke.to_string());
+            }
+            if (has_fill && rgba_differs(item.fill, fill_default)) {
+                kf.set_string(section, "fill", item.fill.to_string());
+            }
+            if (has_width) set_double_changed(kf, section, "line_width", item.line_width, 5);
+            if (item.type == "rect") set_double_changed(kf, section, "corner_radius", item.corner_radius, 20);
+            if (item.type == "mosaic") set_double_changed(kf, section, "block_size", item.block_size, 12);
+
+            if (has_shadow) {
+                if (item.shadow != true) kf.set_boolean(section, "shadow", item.shadow);
+                set_double_changed(kf, section, "shadow_dx", item.shadow_dx, 2);
+                set_double_changed(kf, section, "shadow_dy", item.shadow_dy, 2);
+                set_double_changed(kf, section, "shadow_blur", item.shadow_blur, 2);
+            }
+
+            if (item.is_text_like()) {
+                if (item.font_desc != defaults.font_desc) kf.set_string(section, "font", item.font_desc);
+                // 序号文本天然不同于构造默认值 "Text"，因此也会被保留。
+                if (item.text != "Text") kf.set_string(section, "text", item.text);
+            }
+
             if (item.type == "svg") {
                 kf.set_string(section, "svg_data", item.svg_data);
-                kf.set_double(section, "svg_natural_w", item.svg_natural_w);
-                kf.set_double(section, "svg_natural_h", item.svg_natural_h);
+                set_double_changed(kf, section, "svg_natural_w", item.svg_natural_w, 100);
+                set_double_changed(kf, section, "svg_natural_h", item.svg_natural_h, 100);
+                set_double_changed(kf, section, "rotation", item.rotation, 0);
             }
         }
 
@@ -1360,7 +1415,7 @@ public class MarkCanvas : DrawingArea {
         var kf = new KeyFile();
         kf.load_from_file(file.get_path(), KeyFileFlags.NONE);
 
-        var path = kf.get_string("background", "path");
+        string path = kf.has_key("background", "path") ? kf.get_string("background", "path") : "";
         if (path != null && path.length > 0 && File.new_for_path(path).query_exists()) {
             background = new Pixbuf.from_file(path);
             background_path = path;
@@ -1372,41 +1427,43 @@ public class MarkCanvas : DrawingArea {
         reset_view();
 
         MarkItem[] loaded = {};
-        for (int i = 0; ; i++) {
-            var section = "item-%d".printf(i);
-            if (!kf.has_group(section)) break;
+        // 按分组遍历，兼容以 id 命名的分组以及旧版不连续的 [item-N] 分组。
+        foreach (string group in kf.get_groups()) {
+            if (group == "project" || group == "background" || !kf.has_key(group, "type")) continue;
 
-            var type = kf.get_string(section, "type");
+            var type = kf.get_string(group, "type");
             var item = new MarkItem(type);
-            item.id = kf.get_string(section, "id");
-            if (item.id != null && item.id.has_prefix("item-")) {
+            string saved_id = kf.has_key(group, "id") ? kf.get_string(group, "id") : group;
+            if (saved_id != null && saved_id != "") item.id = saved_id;
+            if (item.id.has_prefix("item-")) {
                 int n = int.parse(item.id.substring(5));
                 if (n >= MarkItem.next_id) MarkItem.next_id = n + 1;
             }
-            item.x = kf.get_double(section, "x");
-            item.y = kf.get_double(section, "y");
-            item.w = kf.get_double(section, "w");
-            item.h = kf.get_double(section, "h");
-            item.x1 = kf.get_double(section, "x1");
-            item.y1 = kf.get_double(section, "y1");
-            item.x2 = kf.get_double(section, "x2");
-            item.y2 = kf.get_double(section, "y2");
-            item.stroke.parse(kf.get_string(section, "stroke"));
-            item.fill.parse(kf.get_string(section, "fill"));
-            item.line_width = kf.get_double(section, "line_width");
-            if (kf.has_key(section, "corner_radius")) item.corner_radius = kf.get_double(section, "corner_radius");
-            if (kf.has_key(section, "block_size")) item.block_size = kf.get_double(section, "block_size");
-            if (kf.has_key(section, "shadow")) item.shadow = kf.get_boolean(section, "shadow");
-            if (kf.has_key(section, "shadow_dx")) item.shadow_dx = kf.get_double(section, "shadow_dx");
-            if (kf.has_key(section, "shadow_dy")) item.shadow_dy = kf.get_double(section, "shadow_dy");
-            if (kf.has_key(section, "shadow_blur")) item.shadow_blur = kf.get_double(section, "shadow_blur");
-            item.font_desc = normalize_font(kf.get_string(section, "font"));
-            item.text = repair_text(kf.get_string(section, "text"));
-            if (kf.has_key(section, "rotation")) item.rotation = kf.get_double(section, "rotation");
-            if (item.type == "svg" && kf.has_key(section, "svg_data")) {
-                item.svg_data = kf.get_string(section, "svg_data");
-                if (kf.has_key(section, "svg_natural_w")) item.svg_natural_w = kf.get_double(section, "svg_natural_w");
-                if (kf.has_key(section, "svg_natural_h")) item.svg_natural_h = kf.get_double(section, "svg_natural_h");
+
+            if (kf.has_key(group, "x")) item.x = kf.get_double(group, "x");
+            if (kf.has_key(group, "y")) item.y = kf.get_double(group, "y");
+            if (kf.has_key(group, "w")) item.w = kf.get_double(group, "w");
+            if (kf.has_key(group, "h")) item.h = kf.get_double(group, "h");
+            if (kf.has_key(group, "x1")) item.x1 = kf.get_double(group, "x1");
+            if (kf.has_key(group, "y1")) item.y1 = kf.get_double(group, "y1");
+            if (kf.has_key(group, "x2")) item.x2 = kf.get_double(group, "x2");
+            if (kf.has_key(group, "y2")) item.y2 = kf.get_double(group, "y2");
+            if (kf.has_key(group, "stroke")) item.stroke.parse(kf.get_string(group, "stroke"));
+            if (kf.has_key(group, "fill")) item.fill.parse(kf.get_string(group, "fill"));
+            if (kf.has_key(group, "line_width")) item.line_width = kf.get_double(group, "line_width");
+            if (kf.has_key(group, "corner_radius")) item.corner_radius = kf.get_double(group, "corner_radius");
+            if (kf.has_key(group, "block_size")) item.block_size = kf.get_double(group, "block_size");
+            if (kf.has_key(group, "shadow")) item.shadow = kf.get_boolean(group, "shadow");
+            if (kf.has_key(group, "shadow_dx")) item.shadow_dx = kf.get_double(group, "shadow_dx");
+            if (kf.has_key(group, "shadow_dy")) item.shadow_dy = kf.get_double(group, "shadow_dy");
+            if (kf.has_key(group, "shadow_blur")) item.shadow_blur = kf.get_double(group, "shadow_blur");
+            if (kf.has_key(group, "font")) item.font_desc = normalize_font(kf.get_string(group, "font"));
+            if (kf.has_key(group, "text")) item.text = repair_text(kf.get_string(group, "text"));
+            if (kf.has_key(group, "rotation")) item.rotation = kf.get_double(group, "rotation");
+            if (item.type == "svg" && kf.has_key(group, "svg_data")) {
+                item.svg_data = kf.get_string(group, "svg_data");
+                if (kf.has_key(group, "svg_natural_w")) item.svg_natural_w = kf.get_double(group, "svg_natural_w");
+                if (kf.has_key(group, "svg_natural_h")) item.svg_natural_h = kf.get_double(group, "svg_natural_h");
             }
             loaded += item;
         }
@@ -1414,6 +1471,7 @@ public class MarkCanvas : DrawingArea {
         items = loaded;
         draft = null;
         clear_history();
+        background_changed.emit();
         queue_draw();
         selection_changed.emit();
         status_changed.emit(tr("工程已打开：%s").printf(file.get_path()));
@@ -2087,6 +2145,8 @@ public class MarkWindow : ApplicationWindow {
     private bool allow_close = false;
     private bool close_prompt_open = false;
     private File? current_project_file = null;
+    private Label title_label;
+    private Label subtitle_label;
 
     public MarkWindow(Gtk.Application app) {
         Object(application: app);
@@ -2099,6 +2159,7 @@ public class MarkWindow : ApplicationWindow {
         canvas = new MarkCanvas();
         canvas.selection_changed.connect(sync_properties);
         canvas.modified.connect(mark_dirty);
+        canvas.background_changed.connect(update_window_title);
         canvas.history_changed.connect(update_undo_redo_buttons);
         canvas.tool_changed.connect((t) => sync_tool_buttons(t));
         // 新建的图形直接继承当前颜色，而不是各类型构造里写死的红色
@@ -2134,6 +2195,7 @@ public class MarkWindow : ApplicationWindow {
         root.append(build_body());
         set_child(root);
         set_titlebar(build_header());
+        setup_file_drop();
         set_status(tr("准备就绪"));
 
         var key_controller = new Gtk.EventControllerKey();
@@ -2187,7 +2249,110 @@ public class MarkWindow : ApplicationWindow {
         import_svg.clicked.connect(import_svg_dialog);
         header.pack_end(import_svg);
 
+        // 自定义标题区：主标题沿用 GTK 原生 title 粗体样式，副标题显示完整路径并整体垂直居中。
+        var title_box = new Box(Orientation.VERTICAL, 0);
+        title_box.halign = Align.CENTER;
+        title_box.valign = Align.CENTER;
+        title_label = new Label("Vector Mark");
+        title_label.add_css_class("title");
+        title_label.halign = Align.CENTER;
+        title_label.valign = Align.CENTER;
+        title_label.xalign = 0.5f;
+        subtitle_label = new Label("");
+        subtitle_label.add_css_class("subtitle");
+        subtitle_label.add_css_class("dim-label");
+        subtitle_label.halign = Align.CENTER;
+        subtitle_label.valign = Align.CENTER;
+        subtitle_label.xalign = 0.5f;
+        subtitle_label.ellipsize = Pango.EllipsizeMode.MIDDLE;
+        subtitle_label.max_width_chars = 64;
+        subtitle_label.set_visible(false);
+        title_box.append(title_label);
+        title_box.append(subtitle_label);
+        header.title_widget = title_box;
+
         return header;
+    }
+
+    private void setup_file_drop() {
+        var drop_target = new DropTarget(typeof(GLib.File), Gdk.DragAction.COPY);
+        drop_target.set_gtypes(new GLib.Type[] { typeof(Gdk.FileList), typeof(GLib.File), typeof(string) });
+        drop_target.drop.connect((value, x, y) => {
+            GLib.File[] files = {};
+            if (value.holds(typeof(Gdk.FileList))) {
+                var fl = (Gdk.FileList) value.get_boxed();
+                if (fl != null) foreach (var f in fl.get_files()) if (f != null) files += f;
+            } else if (value.holds(typeof(string))) {
+                string? text = value.get_string();
+                if (text != null) {
+                    foreach (var line in text.split("\n")) {
+                        string uri = line.strip();
+                        if (uri.has_prefix("file://")) files += GLib.File.new_for_uri(uri);
+                    }
+                }
+            } else {
+                var file = value.get_object() as GLib.File;
+                if (file != null) files += file;
+            }
+            if (files.length == 0) return false;
+            return handle_dropped_files(files);
+        });
+        Widget drop_host = this;
+        drop_host.add_controller(drop_target);
+    }
+
+    // 拖放入口：SVG 作为矢量图形导入；其它可解码图片替换底图且保留已放置图形。
+    public bool handle_dropped_files(GLib.File[] files) {
+        bool any_ok = false;
+        string last_error = "";
+        foreach (var file in files) {
+            if (file == null) continue;
+            string base_name = file.get_basename() ?? "";
+            bool is_svg = base_name.down().has_suffix(".svg");
+            if (!is_svg) {
+                try {
+                    var info = file.query_info("standard::content-type", FileQueryInfoFlags.NONE, null);
+                    string ct = info.get_content_type() ?? "";
+                    if (ct == "image/svg+xml") is_svg = true;
+                } catch (Error e) {
+                    // 内容类型查询失败时仍按位图尝试打开，由 Pixbuf 给出结果。
+                }
+            }
+
+            try {
+                if (is_svg) {
+                    canvas.import_svg(file);
+                } else {
+                    canvas.replace_background(file);
+                }
+                any_ok = true;
+            } catch (Error e) {
+                last_error = e.message;
+            }
+        }
+
+        if (last_error != "") {
+            set_status(tr("无法打开文件：%s").printf(last_error));
+            var err = new Gtk.AlertDialog("%s", tr("无法打开文件：%s").printf(last_error));
+            err.detail = last_error;
+            err.buttons = { tr("确定") };
+            err.cancel_button = 0;
+            err.default_button = 0;
+            err.show(this);
+        } else if (any_ok) {
+            update_window_title();
+        }
+        return any_ok;
+    }
+
+    internal string background_subtitle { get { return subtitle_label != null ? subtitle_label.get_text() : ""; } }
+    internal int annotation_count { get { return canvas != null ? canvas.items.length : 0; } }
+    internal void add_test_rect() {
+        var item = new MarkItem("rect");
+        item.x = 10; item.y = 12; item.w = 20; item.h = 15;
+        MarkItem[] next = canvas.items;
+        next += item;
+        canvas.items = next;
     }
 
     private Widget build_body() {
@@ -3000,8 +3165,28 @@ public class MarkWindow : ApplicationWindow {
         update_window_title();
     }
 
+    internal static string format_background_path(string path) {
+        string home = Environment.get_home_dir();
+        if (path == home) return "~";
+        if (home != "" && path.has_prefix(home + "/")) return "~" + path.substring(home.length);
+        return path;
+    }
+
     private void update_window_title() {
-        title = unsaved_changes ? "Vector Mark *" : "Vector Mark";
+        string base_title = unsaved_changes ? "Vector Mark *" : "Vector Mark";
+        title = base_title;
+        if (title_label != null) title_label.set_text(base_title);
+        if (subtitle_label != null) {
+            if (canvas != null && canvas.background_path != null && canvas.background_path != "") {
+                subtitle_label.set_text(format_background_path(canvas.background_path));
+                subtitle_label.set_tooltip_text(canvas.background_path);
+                subtitle_label.set_visible(true);
+            } else {
+                subtitle_label.set_text("");
+                subtitle_label.set_tooltip_text(null);
+                subtitle_label.set_visible(false);
+            }
+        }
     }
 
     // close_request 返回 true 表示拦截本次关闭，待对话框结果再决定是否 close()
@@ -3410,6 +3595,124 @@ private static int run_self_tests() {
         var app = new VectorMarkApplication();
         app.register();
         var window = new MarkWindow(app);
+
+        // 精简工程格式：分组名统一用 id；仅保留该形状相关且偏离默认值的属性；兼容旧 [item-N] 格式。
+        string compact_path = GLib.Path.build_filename(dir, "compact.vmark");
+        var compact_canvas = new MarkCanvas();
+        compact_canvas.load_background(File.new_for_path(bg_path));
+        var cr_item = new MarkItem("rect");
+        cr_item.id = "item-101";
+        cr_item.x = 10; cr_item.y = 20; cr_item.w = 60; cr_item.h = 40;
+        cr_item.corner_radius = 0; // 偏离默认 20，应保留
+        var ln_item = new MarkItem("line");
+        ln_item.id = "item-205";
+        ln_item.x = 999; // 直线不使用 x/w 等面型坐标，不应写入
+        ln_item.x1 = 3; ln_item.y1 = 4; ln_item.x2 = 50; ln_item.y2 = 60;
+        ln_item.line_width = 9;
+        var ms_item = new MarkItem("mosaic");
+        ms_item.id = "item-309";
+        ms_item.x = 5; ms_item.y = 6; ms_item.w = 30; ms_item.h = 25;
+        var num_item = new MarkItem("number");
+        num_item.id = "item-410";
+        num_item.text = "❸";
+        num_item.x = 15; num_item.y = 16;
+        num_item.measure_text(compact_canvas);
+        compact_canvas.items = { cr_item, ln_item, ms_item, num_item };
+        compact_canvas.save_project(File.new_for_path(compact_path));
+
+        var ckf = new KeyFile();
+        ckf.load_from_file(compact_path, KeyFileFlags.NONE);
+        string[] rkeys = ckf.get_keys("item-101");
+        bool r_has_id = false, r_has_x1 = false, r_has_lw = false, r_has_block = false, r_has_font = false;
+        foreach (string k in rkeys) {
+            if (k == "id") r_has_id = true;
+            if (k == "x1" || k == "x2") r_has_x1 = true;
+            if (k == "line_width") r_has_lw = true;
+            if (k == "block_size" || k == "text" || k == "rotation" || k == "shadow") r_has_block = true;
+            if (k == "font" || k == "stroke" || k == "fill") r_has_font = true;
+        }
+        if (r_has_id || r_has_x1 || r_has_lw || r_has_block || r_has_font ||
+            !ckf.has_key("item-101", "corner_radius") || ckf.get_double("item-101", "corner_radius") != 0 ||
+            !ckf.has_group("item-205") || ckf.has_group("item-0") ||
+            ckf.has_key("item-205", "x") || !ckf.has_key("item-205", "x1") ||
+            !ckf.has_key("item-205", "line_width") ||
+            ckf.has_key("item-309", "block_size") || ckf.has_key("item-309", "stroke") ||
+            ckf.has_key("item-309", "shadow") || !ckf.has_key("item-410", "text")) {
+            stderr.printf("self-test: compact vmark keys wrong\n");
+            return 1;
+        }
+
+        var compact_loaded = new MarkCanvas();
+        compact_loaded.load_project(File.new_for_path(compact_path));
+        if (compact_loaded.items.length != 4 || compact_loaded.items[0].id != "item-101" ||
+            Math.fabs(compact_loaded.items[1].x1 - 3) > 0.01 ||
+            Math.fabs(compact_loaded.items[1].line_width - 9) > 0.01 ||
+            compact_loaded.items[2].text != "Text" ||
+            compact_loaded.items[3].text != "❸" || compact_loaded.items[3].shadow != true) {
+            stderr.printf("self-test: compact vmark roundtrip wrong\n");
+            return 1;
+        }
+
+        // 旧格式：分组 [item-0] 与 id=item-77 不同，读取后再次保存统一成 id 分组。
+        string legacy_path = GLib.Path.build_filename(dir, "legacy.vmark");
+        FileUtils.set_contents(legacy_path,
+            "[background]\npath=" + bg_path + "\n\n" +
+            "[item-0]\nid=item-77\ntype=rect\nx=8\ny=9\nw=20\nh=10\nline_width=5\n" +
+            "stroke=rgb(229,57,53)\nshadow=true\n");
+        var legacy_canvas = new MarkCanvas();
+        legacy_canvas.load_project(File.new_for_path(legacy_path));
+        if (legacy_canvas.items.length != 1 || legacy_canvas.items[0].id != "item-77") {
+            stderr.printf("self-test: legacy vmark id failed\n");
+            return 1;
+        }
+        legacy_canvas.save_project(File.new_for_path(legacy_path));
+        var legacy_kf = new KeyFile();
+        legacy_kf.load_from_file(legacy_path, KeyFileFlags.NONE);
+        if (!legacy_kf.has_group("item-77") || legacy_kf.has_group("item-0") || legacy_kf.has_key("item-77", "id")) {
+            stderr.printf("self-test: legacy vmark resave not unified by id\n");
+            return 1;
+        }
+
+        // 拖放/替换背景：底图换掉、已有图形保留且坐标不动，副标题显示新背景文件名；拖放 SVG 则新增 SVG 图形。
+        string bg2_path = GLib.Path.build_filename(dir, "bg2-name.png");
+        var bg2 = new Pixbuf(Colorspace.RGB, false, 8, 64, 32);
+        bg2.fill(0xffcc00ffu);
+        bg2.save(bg2_path, "png");
+        int bg_changed_count = 0;
+        compact_loaded.background_changed.connect(() => { bg_changed_count++; });
+        compact_loaded.replace_background(File.new_for_path(bg2_path));
+        if (compact_loaded.items.length != 4 || compact_loaded.items[0].x != 10 ||
+            compact_loaded.background_path != bg2_path || compact_loaded.doc_width() != 64 ||
+            bg_changed_count != 1) {
+            stderr.printf("self-test: replace_background must preserve items and update title signal\n");
+            return 1;
+        }
+
+        window.open_file(File.new_for_path(bg_path));
+        window.add_test_rect();
+        string home_dir = Environment.get_home_dir();
+        if (MarkWindow.format_background_path(home_dir + "/图片/a.png") != "~/图片/a.png" ||
+            MarkWindow.format_background_path(bg2_path) != bg2_path) {
+            stderr.printf("self-test: background path ~ formatting failed\n");
+            return 1;
+        }
+        if (!window.handle_dropped_files({ File.new_for_path(bg2_path) }) ||
+            window.annotation_count != 1 || window.background_subtitle != bg2_path) {
+            stderr.printf("self-test: window image drop failed: count=%d subtitle=%s\n",
+                          window.annotation_count, window.background_subtitle);
+            return 1;
+        }
+        string drop_svg_path = GLib.Path.build_filename(dir, "drop.svg");
+        FileUtils.set_contents(drop_svg_path,
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"30\"><rect width=\"40\" height=\"30\" fill=\"#00ff00\"/></svg>");
+        if (!window.handle_dropped_files({ File.new_for_path(drop_svg_path) }) ||
+            window.annotation_count != 2 || window.background_subtitle != bg2_path) {
+            stderr.printf("self-test: window SVG drop must import SVG without changing background\n");
+            return 1;
+        }
+        FileUtils.remove(drop_svg_path);
+        FileUtils.remove(bg2_path);
+
         window.close();
 
         FileUtils.remove(bg_path);

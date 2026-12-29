@@ -1,7 +1,7 @@
 %define debug_package %{nil}
 
 Name:           vector-mark
-Version:        0.4.0
+Version:        0.4.1
 Release:        1%{?dist}
 Summary:        GTK4 vector annotation tool for screenshots, inspired by Shutter
 
@@ -64,6 +64,12 @@ fi
 %{_datadir}/mime/packages/vector-mark-mime.xml
 
 %changelog
+* Tue Dec 29 2026 eexpress <eexpress@users.noreply.github.com> - 0.4.1-1
+- Compact .vmark files: name groups by item id and write only shape-relevant non-default properties while loading legacy files
+- Support dropping images to replace the background without moving existing annotations, and dropping SVG files to import them
+- Show a bold Vector Mark title above the current background path with ~ home abbreviation, centered in the header bar
+- Extend self-tests for compact serialization, legacy loading, background replacement, drag-and-drop handling, and subtitle text
+
 * Tue Dec 29 2026 eexpress <eexpress@users.noreply.github.com> - 0.4.0-1
 - Add SVG import button next to Export PNG; import by dragging corners with locked aspect ratio and rotating in 15-degree steps
 - Exclude SVG imports, moves, scaling, rotation and deletion from undo/redo; clip rendering to SVG viewport bounds
