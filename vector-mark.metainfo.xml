@@ -35,6 +35,11 @@
   </categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.4.0" date="2026-12-29">
+      <summary>
+        <p>Add SVG import with aspect-locked scaling, 15-degree rotation, viewport clipping, and six-language translations.</p>
+      </summary>
+    </release>
     <release version="0.3.1" date="2026-12-27">
       <summary>
         <p>Add mosaic tool, Undo/Redo buttons, and automated Fedora RPM / Ubuntu DEB release builds.</p>

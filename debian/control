@@ -12,13 +12,14 @@ Build-Depends: debhelper-compat (= 13),
  libgtk-4-dev,
  libcairo2-dev,
  libgdk-pixbuf-2.0-dev,
- libpango1.0-dev
+ libpango1.0-dev,
+ librsvg2-2
 Rules-Requires-Root: no
 Homepage: https://github.com/eexpress/vector-mark
 
 Package: vector-mark
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}
+Depends: ${shlibs:Depends}, ${misc:Depends}, librsvg2-2
 Recommends: adwaita-icon-theme
 Description: GTK4 vector annotation tool for screenshots
  Vector Mark is a lightweight Vala + GTK4 + Cairo annotation editor inspired
@@ -26,6 +27,6 @@ Description: GTK4 vector annotation tool for screenshots
  them, and exports the result as a PNG at the original image resolution.
  .
  Supported items include rectangles, ellipses, lines, arrows, text, sequence
- markers and mosaic, with undo/redo, stroke/fill colors, shadows, resize handles
- and .vmark project files. The interface is translated into Simplified Chinese, English, French,
+ markers, mosaic and imported SVG graphics, with undo/redo, stroke/fill colors, shadows,
+ resize handles and .vmark project files. The interface is translated into Simplified Chinese, English, French,
  German, Japanese and Korean.

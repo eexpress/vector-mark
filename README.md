@@ -1,6 +1,6 @@
 # Vector Mark
 
-<p align="center">🇨🇳 🇬🇧 🇫🇷 🇩🇪 🇯🇵 🇰🇷 <a href="https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark-0.3.1-1.fc45.x86_64.rpm"><img src="https://img.shields.io/badge/RPM-Fedora%2045-blue" alt="RPM Fedora 45"></a> <a href="https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark_0.3.1-1_amd64.deb"><img src="https://img.shields.io/badge/DEB-Ubuntu%2026.10-E95420?logo=ubuntu&logoColor=white" alt="DEB Ubuntu 26.10"></a></p>
+<p align="center">🇨🇳 🇬🇧 🇫🇷 🇩🇪 🇯🇵 🇰🇷 <a href="https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark-0.4.0-1.fc45.x86_64.rpm"><img src="https://img.shields.io/badge/RPM-Fedora%2045-blue" alt="RPM Fedora 45"></a> <a href="https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark_0.4.0-1_amd64.deb"><img src="https://img.shields.io/badge/DEB-Ubuntu%2026.10-E95420?logo=ubuntu&logoColor=white" alt="DEB Ubuntu 26.10"></a></p>
 
 一个用 **Vala + GTK4 + Cairo** 写的轻量矢量标注工具：打开截图，加上矩形、椭圆、直线、箭头、文字、序号和马赛克，导出干净的 PNG。
 
@@ -30,7 +30,7 @@ Shutter 大概是 Linux 桌面上最顺手的一款截图工具。它 2008 年�
 | 功能 | 状态 |
 | --- | --- |
 | 打开图片（PNG/JPEG/WebP 等所有 GdkPixbuf 支持的格式） | ✅ |
-| 矩形、椭圆、直线、箭头、文字、序号（❶–❾）、马赛克 | ✅ |
+| 矩形、椭圆、直线、箭头、文字、序号（❶–❾）、马赛克、导入 SVG | ✅ |
 | 选中、拖动、删除、Esc 取消草稿 | ✅ |
 | 描边色 / 填充色（带 Alpha、可调不透明度） | ✅ |
 | 线宽 | ✅ |
@@ -54,6 +54,7 @@ Shutter 大概是 Linux 桌面上最顺手的一款截图工具。它 2008 年�
 | 选择工具 | 左侧工具栏，或点击图形 |
 | 移动图形 | 用「选择」工具拖动 |
 | 调整大小 | 选中非文字图形后，拖动虚框手柄（矩形/椭圆/马赛克 8 个方柄；直线/箭头 2 个端点圆柄）；文字与序号不支持 |
+| 导入 SVG | 标题栏「导出 PNG」左侧按钮导入（命令行传 `.svg` 也可）；选中后拖四角手柄等比缩放、拖上方圆点按 15° 步进旋转；仅显示 SVG 自身视口内内容；不纳入撤销/重做，选中后 Delete 直接删除；随 `.vmark` 工程保存 |
 | 马赛克工具 | 点击左侧棋盘格图标后框选区域，松手立即切回「选择」并保持选中；选中后可在右侧「颗粒大小」滑块（2–50 px，步进 1，默认 12）调整颗粒；马赛克对选框下方的合成画面（底图及其下方的图形/文字）低分辨率栅格化、默认无阴影，可随 `.vmark` 保存并导出到 PNG |
 | 撤销 / 重做 | 标题栏撤销/重做按钮，或 `Ctrl+Z` 撤销、`Ctrl+Shift+Z` / `Ctrl+Y` 重做；覆盖对象放置、删除、拖动、手柄缩放以及线宽/圆角/颗粒/颜色/阴影/文字等属性修改（连续拖动滑块或输入文字合并为一步，最多 100 步）；打开新图片或工程时清空历史 |
 | 序号工具 | 在文字工具下方点击「❶」图标后单击画布放置一个序号并立即切回「选择」，自动从 ❶ 递增到 ❾（最多 9 个）；中间删除某序号后优先补最小缺号；字体、描边色与阴影继承文字样式，线宽不可改 |
@@ -173,8 +174,8 @@ sudo ninja -C builddir install
 ```bash
 sudo dnf install rpm-build rpmdevtools desktop-file-utils xorg-x11-server-Xvfb
 rpmdev-setuptree
-git archive --format=tar.gz --prefix=vector-mark-0.3.1/ \
-    -o ~/rpmbuild/SOURCES/vector-mark-0.3.1.tar.gz HEAD
+git archive --format=tar.gz --prefix=vector-mark-0.4.0/ \
+    -o ~/rpmbuild/SOURCES/vector-mark-0.4.0.tar.gz HEAD
 cp vector-mark.spec ~/rpmbuild/SPECS/
 rpmbuild -ba ~/rpmbuild/SPECS/vector-mark.spec
 ```
@@ -182,7 +183,7 @@ rpmbuild -ba ~/rpmbuild/SPECS/vector-mark.spec
 产物在 `~/rpmbuild/RPMS/x86_64/`，安装：
 
 ```bash
-sudo dnf install ~/rpmbuild/RPMS/x86_64/vector-mark-0.3.1-1.*.rpm
+sudo dnf install ~/rpmbuild/RPMS/x86_64/vector-mark-0.4.0-1.*.rpm
 ```
 
 安装后应用菜单里会出现 **Vector Mark**，也可以直接命令行运行 `vector-mark`。
@@ -195,7 +196,7 @@ sudo dnf install ~/rpmbuild/RPMS/x86_64/vector-mark-0.3.1-1.*.rpm
 sudo apt install debhelper-compat build-essential meson ninja-build valac pkgconf gettext xvfb \
     libgtk-4-dev libcairo2-dev libgdk-pixbuf-2.0-dev libpango1.0-dev
 dpkg-buildpackage -us -uc -b
-sudo apt install ../vector-mark_0.3.1-1_amd64.deb
+sudo apt install ../vector-mark_0.4.0-1_amd64.deb
 ```
 
 `debian/rules` 会自动在 `xvfb-run` 下执行测试，因此无图形桌面的服务器或容器也能构建。
@@ -210,14 +211,14 @@ sudo apt install ../vector-mark_0.3.1-1_amd64.deb
 - 一条命令安装 Fedora 45 RPM：
 
   ```bash
-  sudo dnf install https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark-0.3.1-1.fc45.x86_64.rpm
+  sudo dnf install https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark-0.4.0-1.fc45.x86_64.rpm
   ```
 
 - 一条命令安装 Ubuntu 26.10 DEB：
 
   ```bash
-  wget https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark_0.3.1-1_amd64.deb
-  sudo apt install ./vector-mark_0.3.1-1_amd64.deb
+  wget https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark_0.4.0-1_amd64.deb
+  sudo apt install ./vector-mark_0.4.0-1_amd64.deb
   ```
 
 - 每个 Release 同时附带 `SHA256SUMS`，可执行 `sha256sum -c SHA256SUMS` 校验下载文件。
@@ -229,19 +230,19 @@ sudo apt install ../vector-mark_0.3.1-1_amd64.deb
 发布一个新版本的标准流程：
 
 1. 修改代码并完成测试，同步更新以下文件中的版本号与描述：
-   - `meson.build` 的 `version`（例如 `0.3.1`）
+   - `meson.build` 的 `version`（例如 `0.4.0`）
    - `vector-mark.spec` 的 `Version`（新 tag 首次发布保持 `Release: 1`）
-   - `debian/changelog` 首行（例如 `0.3.1-1`）
+   - `debian/changelog` 首行（例如 `0.4.0-1`）
    - `vector-mark.metainfo.xml` 的 `<release>`
-   - `CHANGELOG.md` 对应小节：`## [0.3.1] - YYYY-MM-DD`（这段正文会直接进入 GitHub Release 说明）
+   - `CHANGELOG.md` 对应小节：`## [0.4.0] - YYYY-MM-DD`（这段正文会直接进入 GitHub Release 说明）
 2. 提交并推送 `main`，创建带说明的**注解标签**（workflow 会拒绝 lightweight tag）：
 
    ```bash
-   git tag -a v0.3.1 \
-     -m "Vector Mark 0.3.1" \
+   git tag -a v0.4.0 \
+     -m "Vector Mark 0.4.0" \
      -m "新增马赛克工具与撤销/重做；正式安装包改由 GitHub Actions 构建发布。详见 CHANGELOG.md。"
    git push origin main
-   git push origin v0.3.1
+   git push origin v0.4.0
    ```
 
 3. 推送标签后无需人工干预：

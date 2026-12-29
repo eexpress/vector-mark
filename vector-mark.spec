@@ -1,7 +1,7 @@
 %define debug_package %{nil}
 
 Name:           vector-mark
-Version:        0.3.1
+Version:        0.4.0
 Release:        1%{?dist}
 Summary:        GTK4 vector annotation tool for screenshots, inspired by Shutter
 
@@ -21,9 +21,11 @@ BuildRequires:  pkgconfig(pangocairo)
 BuildRequires:  desktop-file-utils
 BuildRequires:  gettext
 BuildRequires:  xorg-x11-server-Xvfb
+BuildRequires:  librsvg2
 
 Requires:       gtk4
 Requires:       adwaita-icon-theme
+Requires:       librsvg2
 
 %description
 Vector Mark 是一个用 Vala + GTK4 + Cairo 写的轻量矢量标注工具：
@@ -62,6 +64,12 @@ fi
 %{_datadir}/mime/packages/vector-mark-mime.xml
 
 %changelog
+* Tue Dec 29 2026 eexpress <eexpress@users.noreply.github.com> - 0.4.0-1
+- Add SVG import button next to Export PNG; import by dragging corners with locked aspect ratio and rotating in 15-degree steps
+- Exclude SVG imports, moves, scaling, rotation and deletion from undo/redo; clip rendering to SVG viewport bounds
+- Render SVG safely offscreen to avoid librsvg rotated-CTM compositing crash; remove status bar and print messages to stdout with "====> " prefix
+- Add six-language translations for SVG strings; require librsvg2 at runtime
+
 * Sun Dec 27 2026 eexpress <eexpress@users.noreply.github.com> - 0.3.1-1
 - Release packages are built in CI on version tags and published to GitHub Releases
 - Run self-tests under Xvfb for headless RPM and Debian builds

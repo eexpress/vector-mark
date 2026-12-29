@@ -70,7 +70,7 @@ jobs:
             git-core tar gzip patch rpm-build redhat-rpm-config rpmdevtools \
             meson ninja-build gcc vala pkgconf-pkg-config \
             gtk4-devel cairo-devel gdk-pixbuf2-devel pango-devel \
-            gettext desktop-file-utils xorg-x11-server-Xvfb
+            gettext desktop-file-utils xorg-x11-server-Xvfb librsvg2
           git config --global --add safe.directory /src
           rpmdev-setuptree
           git -C /src archive --format=tar.gz \
@@ -117,7 +117,7 @@ jobs:
             ca-certificates git tar gzip xz-utils build-essential dpkg-dev \
             debhelper-compat meson ninja-build valac pkgconf gettext xvfb \
             libgtk-4-dev libcairo2-dev libgdk-pixbuf-2.0-dev libpango1.0-dev \
-            desktop-file-utils
+            desktop-file-utils librsvg2-2
           git config --global --add safe.directory /src
           mkdir -p /tmp/build-src
           git -C /src archive HEAD | tar -x -C /tmp/build-src

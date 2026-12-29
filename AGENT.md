@@ -7,10 +7,10 @@
 
 | 项 | 值 |
 | --- | --- |
-| 语言 / 框架 | Vala + GTK4 + Cairo / Pango / GdkPixbuf，单文件 `vector-mark.vala` |
+| 语言 / 框架 | Vala + GTK4 + Cairo / Pango / GdkPixbuf，主逻辑 `vector-mark.vala`；`rsvg_loader.c` 运行时 `dlopen("librsvg-2.so.2")` 渲染导入 SVG（无需 `librsvg2-devel`，只需运行时 `librsvg2` / `librsvg2-2`） |
 | 构建系统 | Meson（`meson setup builddir && ninja -C builddir`） |
 | 产物 | `/usr/bin/vector-mark`、desktop 文件、SVG 图标、metainfo、`.vmark` MIME 定义、6 种语言 `.mo` |
-| 构建依赖 | `valac` `meson` `ninja` `gettext` `gtk4-devel` `cairo-devel` `gdk-pixbuf2-devel` `pango-devel`（Debian 侧是 `libgtk-4-dev` 等） |
+| 构建依赖 | `valac` `meson` `ninja` `gettext` `gtk4-devel` `cairo-devel` `gdk-pixbuf2-devel` `pango-devel` `librsvg2`（Debian 侧是 `libgtk-4-dev` 等和 `librsvg2-2`；自测含 SVG 渲染，构建环境必须已安装运行时 librsvg） |
 | 测试 | Meson 测试 `core-self-test` → 程序自带 `--self-test`，**无显示环境下用 `xvfb-run` 跑** |
 | 打包 | `vector-mark.spec`（Fedora 45）+ `debian/`（Ubuntu 26.10） |
 | 仓库 | `git@github.com:eexpress/vector-mark.git`，默认分支 `main`，SSH 直推，不用 gh 登录 |

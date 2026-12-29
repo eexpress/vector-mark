@@ -5,6 +5,19 @@ using Cairo;
 using Gdk;
 using Pango;
 
+[CCode (cname = "vm_svg_load_base64")]
+private extern void* c_svg_load_base64(string b64, out double out_w, out double out_h, out string err_out);
+[CCode (cname = "vm_svg_render")]
+private extern int c_svg_render(Cairo.Context cr, void* handle, double natural_w, double natural_h, double target_w, double target_h);
+[CCode (cname = "vm_svg_ref")]
+private extern void* c_svg_ref(void* handle);
+[CCode (cname = "vm_svg_unref")]
+private extern void c_svg_unref(void* handle);
+
+public errordomain SvgLoadError {
+    FAILED
+}
+
 public enum Tool {
     SELECT,
     RECT,
@@ -163,6 +176,13 @@ public class MarkItem : Object {
     public double shadow_dx = 2;
     public double shadow_dy = 2;
     public double shadow_blur = 2;
+    // SVG 专用：svg_data 存 SVG 文件的 base64，rotation 为绕中心旋转角度（度）。
+    // svg_handle 是 librsvg 句柄缓存（c_svg_ref/unref 管理引用计数），不直接序列化。
+    public string svg_data = "";
+    public double svg_natural_w = 100;
+    public double svg_natural_h = 100;
+    public double rotation = 0;
+    private void* svg_handle = null;
 
     public MarkItem(string type, bool fresh_id = true) {
         this.id = fresh_id ? "item-%d".printf(next_id++) : "clone";
@@ -176,8 +196,45 @@ public class MarkItem : Object {
         this.text = "Text";
 
         // 各类标注默认都带投影（方框/椭圆的阴影落在边框上，见 draw_silhouette）；
-        // 马赛克是像素处理区域，默认不带阴影、描边或填充。
-        this.shadow = type != "mosaic";
+        // 马赛克是像素处理区域，SVG 是独立外部图形，默认不带阴影。
+        this.shadow = type != "mosaic" && type != "svg";
+    }
+
+    ~MarkItem() {
+        if (svg_handle != null) {
+            c_svg_unref(svg_handle);
+            svg_handle = null;
+        }
+    }
+
+    public void set_svg_base64(string b64) throws Error {
+        double nw = 100;
+        double nh = 100;
+        string err_msg = "";
+        void* handle = c_svg_load_base64(b64, out nw, out nh, out err_msg);
+        if (handle == null) {
+            throw new SvgLoadError.FAILED(err_msg != "" ? err_msg : "无效的 SVG 文件");
+        }
+        if (svg_handle != null) c_svg_unref(svg_handle);
+        svg_handle = handle;
+        svg_data = b64;
+        svg_natural_w = nw;
+        svg_natural_h = nh;
+    }
+
+    private bool ensure_svg_handle() {
+        if (svg_handle != null) return true;
+        if (svg_data == "") return false;
+        try {
+            set_svg_base64(svg_data);
+            return svg_handle != null;
+        } catch (Error e) {
+            return false;
+        }
+    }
+
+    public bool is_svg() {
+        return type == "svg";
     }
 
     // 深拷贝标注，供撤销/重做保存快照；对象引用互不共享。
@@ -204,6 +261,11 @@ public class MarkItem : Object {
         item.shadow_dx = shadow_dx;
         item.shadow_dy = shadow_dy;
         item.shadow_blur = shadow_blur;
+        item.svg_data = svg_data;
+        item.svg_natural_w = svg_natural_w;
+        item.svg_natural_h = svg_natural_h;
+        item.rotation = rotation;
+        if (svg_handle != null) item.svg_handle = c_svg_ref(svg_handle);
         return item;
     }
 
@@ -251,6 +313,16 @@ public class MarkItem : Object {
     }
 
     public bool hit_test(double px, double py) {
+        if (type == "svg") {
+            double cx = x + w / 2.0;
+            double cy = y + h / 2.0;
+            double a = -rotation * Math.PI / 180.0;
+            double dx = px - cx;
+            double dy = py - cy;
+            double lx = dx * Math.cos(a) - dy * Math.sin(a);
+            double ly = dx * Math.sin(a) + dy * Math.cos(a);
+            return Math.fabs(lx) <= w / 2.0 + 4 && Math.fabs(ly) <= h / 2.0 + 4;
+        }
         if (is_line_like()) {
             return distance_to_segment(px, py, x1, y1, x2, y2) <= line_width / 2.0 + 5;
         }
@@ -490,6 +562,16 @@ public class MarkItem : Object {
             draw_arrow(cr, x1, y1, x2, y2);
         } else if (type == "mosaic") {
             // 马赛克由 MarkCanvas.render_document 负责先合成下方内容再低分辨率栅格化。
+        } else if (type == "svg") {
+            if (ensure_svg_handle() && w > 0 && h > 0) {
+                cr.translate(x + w / 2.0, y + h / 2.0);
+                cr.rotate(rotation * Math.PI / 180.0);
+                cr.translate(-w / 2.0, -h / 2.0);
+                // 双保险：即使 SVG 根节点设置了 overflow="visible"，视口框外的内容也不渲染。
+                cr.rectangle(0, 0, w, h);
+                cr.clip();
+                c_svg_render(cr, svg_handle, svg_natural_w, svg_natural_h, w, h);
+            }
         } else if (is_text_like()) {
             var layout = owner.create_pango_layout(repair_text(text));
             layout.set_font_description(FontDescription.from_string(normalize_font(font_desc)));
@@ -576,7 +658,10 @@ private class HistoryState : Object {
 
     public HistoryState(MarkItem[] source) {
         items = {};
-        foreach (var item in source) items += item.clone();
+        // SVG 不纳入撤销/重做：快照只保存普通标注，撤销时也不会冲掉当前 SVG。
+        foreach (var item in source) {
+            if (item.type != "svg") items += item.clone();
+        }
     }
 }
 
@@ -630,6 +715,9 @@ public class MarkCanvas : DrawingArea {
     private const double MIN_SHAPE_SIZE = 5.0;
     private bool resizing = false;
     private int resize_handle = -1;
+    private bool rotating = false;
+    private double rotate_orig_angle = 0;
+    private double rotate_start_angle = 0;
     private double resize_orig_x = 0;
     private double resize_orig_y = 0;
     private double resize_orig_w = 0;
@@ -804,12 +892,17 @@ public class MarkCanvas : DrawingArea {
 
     public void delete_selected() {
         bool removed = false;
+        bool removed_svg_only = true;
         foreach (var item in items) {
-            if (item.selected) removed = true;
+            if (item.selected) {
+                removed = true;
+                if (item.type != "svg") removed_svg_only = false;
+            }
         }
         if (!removed) return;
 
-        push_undo_snapshot();
+        // SVG 直接删除、不进撤销栈；若同时删除了普通标注，仅普通标注进历史快照。
+        if (!removed_svg_only) push_undo_snapshot();
         MarkItem[] next = {};
         foreach (var item in items) {
             if (!item.selected) next += item;
@@ -870,11 +963,16 @@ public class MarkCanvas : DrawingArea {
 
     private void apply_history_state(HistoryState state) {
         MarkItem[] restored = {};
+        // 当前画布上的 SVG 原样保留，不受普通标注撤销/重做的影响。
+        foreach (var item in items) {
+            if (item.type == "svg") restored += item;
+        }
         foreach (var item in state.items) restored += item.clone();
         items = restored;
         draft = null;
         dragging = false;
         resizing = false;
+        rotating = false;
         panning = false;
         resize_handle = -1;
         interaction_snapshot_active = false;
@@ -994,6 +1092,150 @@ public class MarkCanvas : DrawingArea {
         return "";
     }
 
+    // 自测：走真实 pressed/motion/released 路径验证 SVG 旋转、缩放手柄、不纳入撤销与直接删除。
+    public string run_svg_gesture_test(File svg_file) {
+        background = new Pixbuf(Colorspace.RGB, false, 8, 400, 300);
+        background.fill(0xffffffffu);
+        items = {};
+        tool = Tool.SELECT;
+        zoom = 1.0;
+        pan_x = 0;
+        pan_y = 0;
+        view_initialized = true;
+        clear_history();
+
+        try {
+            import_svg(svg_file);
+        } catch (Error e) {
+            return "import failed: " + e.message;
+        }
+        if (items.length != 1 || items[0].type != "svg" || !items[0].selected || tool != Tool.SELECT) {
+            return "import state wrong";
+        }
+        if (can_undo() || can_redo()) return "import must not enter undo stack";
+        var item = items[0];
+        double orig_w = item.w;
+        double orig_h = item.h;
+
+        // 1) 拖动顶部旋转手柄（初始在正上方），把指针移到正右方，应旋转约 +90°。
+        var click = new GestureClick();
+        var motion = new EventControllerMotion();
+        var rp = svg_handle_screen(item, 8);
+        double ccx = (item.x + item.w * 0.5) * zoom + pan_x;
+        double ccy = (item.y + item.h * 0.5) * zoom + pan_y;
+        double radius = ccx - rp[0] != 0 ? Math.hypot(ccx - rp[0], ccy - rp[1]) : 60;
+        on_pressed(click, 1, rp[0], rp[1]);
+        on_motion(motion, ccx + radius, ccy);
+        on_released(click, 1, ccx + radius, ccy);
+        if (Math.fabs(item.rotation - 90.0) > 3.0) {
+            return "rotation handle failed: rotation=%.2f".printf(item.rotation);
+        }
+        if (can_undo()) return "rotation must not enter undo stack";
+
+        // 2) 拖动角手柄沿对角向外缩放，尺寸必须变化且不产生历史。
+        var hp4 = svg_handle_screen(item, 4);
+        double sc_cx = (item.x + item.w * 0.5) * zoom + pan_x;
+        double sc_cy = (item.y + item.h * 0.5) * zoom + pan_y;
+        double tx4 = sc_cx + (hp4[0] - sc_cx) * 1.5;
+        double ty4 = sc_cy + (hp4[1] - sc_cy) * 1.5;
+        on_pressed(click, 1, hp4[0], hp4[1]);
+        on_motion(motion, tx4, ty4);
+        on_released(click, 1, tx4, ty4);
+        if (Math.fabs(item.w - orig_w) < 1.0 && Math.fabs(item.h - orig_h) < 1.0) {
+            return "resize handle did not scale SVG";
+        }
+        if (can_undo()) return "scale must not enter undo stack";
+
+        // 2b) 上下左右边中点不再提供句柄；四角缩放始终锁定纵横比；旋转始终锁 15° 一格。
+        item.rotation = 0;
+        int[] edge_handles = { 1, 3, 5, 7 };
+        foreach (int eh in edge_handles) {
+            var ep = svg_handle_screen(item, eh);
+            if (hit_resize_handle(ep[0], ep[1]) != -1) {
+                return "edge midpoint handle must not be active";
+            }
+        }
+        double aspect0 = item.w / item.h;
+        var hp4b = svg_handle_screen(item, 4);
+        on_pressed(click, 1, hp4b[0], hp4b[1]);
+        on_motion(motion, hp4b[0] + 60, hp4b[1] - 15);
+        on_released(click, 1, hp4b[0] + 60, hp4b[1] - 15);
+        if (Math.fabs((item.w / item.h) - aspect0) > 0.01 || item.w <= orig_w * 0.5) {
+            return "corner resize must always lock aspect ratio";
+        }
+        double snap_rot = compute_svg_rotation(0, 0, 38.0 * Math.PI / 180.0);
+        if (Math.fabs(snap_rot - 45.0) > 0.01) {
+            return "rotation must always snap to 15-degree steps";
+        }
+        // 遍历全部 24 个 15° 档位（含 librsvg 旧绘制路径易崩溃的 45°/135°）及非整数尺寸渲染，确认不崩溃。
+        var stress_surface = new ImageSurface(Format.ARGB32, 600, 500);
+        var stress_cr = new Cairo.Context(stress_surface);
+        for (int deg = 0; deg < 360; deg += 15) {
+            item.rotation = deg;
+            item.w = 211.155649;
+            item.h = 140.770433;
+            stress_cr.save();
+            stress_cr.identity_matrix();
+            stress_cr.set_operator(Operator.CLEAR);
+            stress_cr.paint();
+            stress_cr.restore();
+            stress_cr.save();
+            item.draw(stress_cr, this);
+            stress_cr.restore();
+        }
+        stress_surface.flush();
+        item.rotation = 0;
+
+        // 3) 普通标注的撤销与重做都不应移除 SVG。
+        var extra = new MarkItem("rect");
+        extra.x = 5; extra.y = 5; extra.w = 30; extra.h = 30;
+        push_undo_snapshot();
+        MarkItem[] with_extra = items;
+        with_extra += extra;
+        items = with_extra;
+        undo();
+        if (items.length != 1 || items[0].type != "svg") return "undo normal item must preserve only SVG";
+        redo();
+        int svg_count = 0;
+        foreach (var it in items) if (it.type == "svg") svg_count++;
+        if (svg_count != 1) return "redo must preserve exactly one SVG";
+        undo();
+        if (items.length != 1 || items[0].type != "svg") return "second undo should leave only SVG";
+
+        // 4) 渲染 PNG 验证矢量内容真的画出来。
+        string test_png = GLib.Path.build_filename("/tmp", "vm-svg-selftest-%u.png".printf(Random.next_int()));
+        try {
+            export_png(File.new_for_path(test_png));
+            var pb = new Pixbuf.from_file(test_png);
+            unowned uint8[] px = pb.get_pixels();
+            int stride = pb.get_rowstride();
+            int ch = pb.get_n_channels();
+            int colored = 0;
+            for (int yy = 0; yy < pb.height; yy += 2) {
+                for (int xx = 0; xx < pb.width; xx += 2) {
+                    int o = yy * stride + xx * ch;
+                    if (px[o] < 230 || px[o + 1] < 230 || px[o + 2] < 230) colored++;
+                }
+            }
+            FileUtils.remove(test_png);
+            if (colored < 50) return "SVG render produced too few non-white pixels: %d".printf(colored);
+        } catch (Error e) {
+            FileUtils.remove(test_png);
+            return "SVG export render failed: " + e.message;
+        }
+
+        // 5) 直接删除且不产生可撤销历史；undo 也不能把 SVG 找回来。
+        clear_history();
+        item.selected = true;
+        delete_selected();
+        if (items.length != 0 || can_undo()) return "direct SVG delete left items or history";
+        undo();
+        if (items.length != 0) return "SVG delete must not be undoable";
+
+        tool = Tool.SELECT;
+        return "";
+    }
+
     // 序号字符：❶–❾，与数字 1–9 一一对应
     public static string sequence_text_for(int n) {
         switch (n) {
@@ -1038,6 +1280,31 @@ public class MarkCanvas : DrawingArea {
         status_changed.emit(tr("已打开图片：%s").printf(path));
     }
 
+    public void import_svg(File file) throws Error {
+        uint8[] contents;
+        file.load_contents(null, out contents, null);
+        var item = new MarkItem("svg");
+        item.set_svg_base64(GLib.Base64.encode(contents));
+        item.shadow = false;
+
+        // 默认尺寸不超过文档 40%，保持原始宽高比，落在当前可视区域中心。
+        double vw = doc_width();
+        double vh = doc_height();
+        double scale = Math.fmin(1.0, Math.fmin(vw * 0.4 / item.svg_natural_w, vh * 0.4 / item.svg_natural_h));
+        item.w = Math.fmax(20.0, item.svg_natural_w * scale);
+        item.h = Math.fmax(20.0, item.svg_natural_h * scale);
+        double cx = get_width() > 2 ? to_doc_x(get_width() * 0.5) : vw * 0.5;
+        double cy = get_height() > 2 ? to_doc_y(get_height() * 0.5) : vh * 0.5;
+        item.x = cx - item.w * 0.5;
+        item.y = cy - item.h * 0.5;
+
+        // 不调用 push_undo_snapshot：导入 SVG 不进撤销栈。
+        MarkItem[] next_items = items;
+        next_items += item;
+        items = next_items;
+        finish_placement(item);
+    }
+
     public void export_png(File file) throws Error {
         var surface = new ImageSurface(Format.ARGB32, doc_width(), doc_height());
         var cr = new Cairo.Context(surface);
@@ -1077,6 +1344,12 @@ public class MarkCanvas : DrawingArea {
             kf.set_double(section, "shadow_blur", item.shadow_blur);
             kf.set_string(section, "font", item.font_desc);
             kf.set_string(section, "text", item.text);
+            kf.set_double(section, "rotation", item.rotation);
+            if (item.type == "svg") {
+                kf.set_string(section, "svg_data", item.svg_data);
+                kf.set_double(section, "svg_natural_w", item.svg_natural_w);
+                kf.set_double(section, "svg_natural_h", item.svg_natural_h);
+            }
         }
 
         kf.save_to_file(file.get_path());
@@ -1129,6 +1402,12 @@ public class MarkCanvas : DrawingArea {
             if (kf.has_key(section, "shadow_blur")) item.shadow_blur = kf.get_double(section, "shadow_blur");
             item.font_desc = normalize_font(kf.get_string(section, "font"));
             item.text = repair_text(kf.get_string(section, "text"));
+            if (kf.has_key(section, "rotation")) item.rotation = kf.get_double(section, "rotation");
+            if (item.type == "svg" && kf.has_key(section, "svg_data")) {
+                item.svg_data = kf.get_string(section, "svg_data");
+                if (kf.has_key(section, "svg_natural_w")) item.svg_natural_w = kf.get_double(section, "svg_natural_w");
+                if (kf.has_key(section, "svg_natural_h")) item.svg_natural_h = kf.get_double(section, "svg_natural_h");
+            }
             loaded += item;
         }
 
@@ -1243,6 +1522,37 @@ public class MarkCanvas : DrawingArea {
 
         foreach (var item in items) {
             if (!item.selected) continue;
+
+            if (item.type == "svg") {
+                // SVG 外框与手柄随 rotation 一起旋转；顶部外伸圆点用于拖拽旋转。
+                double[] ox = new double[4];
+                double[] oy = new double[4];
+                int[] corner_handles = { 0, 2, 4, 6 };
+                for (int i = 0; i < 4; i++) {
+                    var p = svg_handle_screen(item, corner_handles[i]);
+                    ox[i] = p[0];
+                    oy[i] = p[1];
+                }
+                cr.move_to(ox[0], oy[0]);
+                for (int i = 1; i < 4; i++) cr.line_to(ox[i], oy[i]);
+                cr.close_path();
+                cr.stroke();
+
+                cr.set_dash(null, 0);
+                var top_mid = svg_handle_screen(item, 1);
+                var rot_p = svg_handle_screen(item, 8);
+                cr.move_to(top_mid[0], top_mid[1]);
+                cr.line_to(rot_p[0], rot_p[1]);
+                cr.stroke();
+                draw_circle_handle(cr, rot_p[0], rot_p[1]);
+                foreach (int ch in corner_handles) {
+                    var hp = svg_handle_screen(item, ch);
+                    draw_square_handle(cr, hp[0], hp[1]);
+                }
+                cr.set_dash(dash, 0);
+                continue;
+            }
+
             var b = item.bounds();
             double sx = b[0] * zoom + pan_x - 4;
             double sy = b[1] * zoom + pan_y - 4;
@@ -1293,10 +1603,44 @@ public class MarkCanvas : DrawingArea {
         cr.stroke();
     }
 
-    // 返回值：矩形/椭圆 0..7（NW,N,NE,E,SE,S,SW,W）；直线/箭头 0=起点、1=终点；未命中返回 -1。
+    // SVG 手柄屏幕坐标：0..7 为四角与四边中点，8 为上方旋转手柄。
+    private double[] svg_handle_screen(MarkItem item, int handle) {
+        double hw = item.w / 2.0;
+        double hh = item.h / 2.0;
+        double lx = 0;
+        double ly = 0;
+        switch (handle) {
+            case 0: lx = -hw; ly = -hh; break;
+            case 1: lx = 0;   ly = -hh; break;
+            case 2: lx = hw;  ly = -hh; break;
+            case 3: lx = hw;  ly = 0;   break;
+            case 4: lx = hw;  ly = hh;  break;
+            case 5: lx = 0;   ly = hh;  break;
+            case 6: lx = -hw; ly = hh;  break;
+            case 7: lx = -hw; ly = 0;   break;
+            case 8: lx = 0;   ly = -hh - 28.0 / zoom; break;
+        }
+        double a = item.rotation * Math.PI / 180.0;
+        double rx = lx * Math.cos(a) - ly * Math.sin(a);
+        double ry = lx * Math.sin(a) + ly * Math.cos(a);
+        double cx = item.x + hw;
+        double cy = item.y + hh;
+        return new double[] { (cx + rx) * zoom + pan_x, (cy + ry) * zoom + pan_y };
+    }
+
+    // 返回值：矩形/椭圆 0..7（NW,N,NE,E,SE,S,SW,W）；直线/箭头 0=起点、1=终点；SVG 仅四角 0/2/4/6 和旋转 8。
     private int hit_resize_handle(double sx, double sy) {
         var item = selected_item();
         if (item == null || item.is_text_like()) return -1;
+
+        if (item.type == "svg") {
+            int[] handles = { 8, 0, 2, 4, 6 };
+            foreach (int i in handles) {
+                var hp = svg_handle_screen(item, i);
+                if (Math.fabs(sx - hp[0]) <= HANDLE_HIT && Math.fabs(sy - hp[1]) <= HANDLE_HIT) return i;
+            }
+            return -1;
+        }
 
         if (item.is_line_like()) {
             double[] px = { item.x1 * zoom + pan_x, item.x2 * zoom + pan_x };
@@ -1321,6 +1665,7 @@ public class MarkCanvas : DrawingArea {
     }
 
     private string cursor_for_handle(int handle, bool line_like) {
+        if (handle == 8) return "grab";
         if (line_like) return "crosshair";
         switch (handle) {
             case 0:
@@ -1337,6 +1682,11 @@ public class MarkCanvas : DrawingArea {
 
     private void apply_resize(MarkItem item, double dx, double dy) {
         if (item.is_text_like()) return;
+
+        if (item.type == "svg") {
+            apply_svg_resize(item, dx, dy);
+            return;
+        }
 
         // 以按下位置为基准计算位移增量，避免点击手柄偏离中心时图形边缘跳动
         double mx = dx - resize_press_x;
@@ -1375,6 +1725,55 @@ public class MarkCanvas : DrawingArea {
         item.h = bottom - top;
     }
 
+    // SVG 只允许四个角手柄等比缩放：对角锚点固定，宽高始终按原始比例同步变化。
+    private void apply_svg_resize(MarkItem item, double px, double py) {
+        double w0 = resize_orig_w;
+        double h0 = resize_orig_h;
+        double hw = w0 / 2.0;
+        double hh = h0 / 2.0;
+        double cx0 = resize_orig_x + hw;
+        double cy0 = resize_orig_y + hh;
+        double a = item.rotation * Math.PI / 180.0;
+        double vx = px - cx0;
+        double vy = py - cy0;
+        double lx = vx * Math.cos(-a) - vy * Math.sin(-a);
+        double ly = vx * Math.sin(-a) + vy * Math.cos(-a);
+
+        double hx0 = hw, hy0 = hh;
+        switch (resize_handle) {
+            case 0: hx0 = -hw; hy0 = -hh; break;
+            case 2: hx0 = hw;  hy0 = -hh; break;
+            case 4: hx0 = hw;  hy0 = hh;  break;
+            case 6: hx0 = -hw; hy0 = hh;  break;
+        }
+        double ax = -hx0;
+        double ay = -hy0;
+
+        // 指针在“锚点→原角手柄”方向上的投影比例，保持角手柄方向且严格不改变纵横比。
+        double s = ((lx - ax) * (hx0 - ax) + (ly - ay) * (hy0 - ay)) / (w0 * w0 + h0 * h0);
+        s = Math.fmax(MIN_SHAPE_SIZE / Math.fmin(w0, h0), s);
+        double nw = w0 * s;
+        double nh = h0 * s;
+        double nlx = ax + (hx0 - ax) * s * 0.5;
+        double nly = ay + (hy0 - ay) * s * 0.5;
+
+        double wcx = cx0 + nlx * Math.cos(a) - nly * Math.sin(a);
+        double wcy = cy0 + nlx * Math.sin(a) + nly * Math.cos(a);
+        item.w = nw;
+        item.h = nh;
+        item.x = wcx - nw / 2.0;
+        item.y = wcy - nh / 2.0;
+    }
+
+    // SVG 旋转始终锁定为 15° 整数倍。
+    private static double compute_svg_rotation(double orig_angle, double start_rad, double cur_rad) {
+        double next_angle = orig_angle + (cur_rad - start_rad) * 180.0 / Math.PI;
+        next_angle = Math.round(next_angle / 15.0) * 15.0;
+        while (next_angle > 180.0) next_angle -= 360.0;
+        while (next_angle <= -180.0) next_angle += 360.0;
+        return next_angle;
+    }
+
     private void on_pressed(GestureClick click, int n_press, double x, double y) {
         grab_focus();
         pointer_x = x;
@@ -1392,7 +1791,7 @@ public class MarkCanvas : DrawingArea {
             int handle = hit_resize_handle(x, y);
             if (handle >= 0) {
                 var sel = selected_item();
-                if (sel != null && !sel.is_text_like()) {
+                if (sel != null && (!sel.is_text_like() || handle == 8)) {
                     var b = sel.bounds();
                     resize_orig_x = b[0];
                     resize_orig_y = b[1];
@@ -1405,9 +1804,18 @@ public class MarkCanvas : DrawingArea {
                     resize_press_x = press_x;
                     resize_press_y = press_y;
                     resize_handle = handle;
-                    begin_interaction_snapshot();
-                    resizing = true;
-                    set_cursor_from_name(cursor_for_handle(handle, sel.is_line_like()));
+                    // SVG 的缩放/旋转不进入撤销栈。
+                    if (sel.type != "svg") begin_interaction_snapshot();
+                    if (handle == 8) {
+                        rotating = true;
+                        rotate_orig_angle = sel.rotation;
+                        double cx = sel.x + sel.w * 0.5;
+                        double cy = sel.y + sel.h * 0.5;
+                        rotate_start_angle = Math.atan2(dy - cy, dx - cx);
+                    } else {
+                        resizing = true;
+                    }
+                    set_cursor_from_name(handle == 8 ? "grabbing" : cursor_for_handle(handle, sel.is_line_like()));
                     queue_draw();
                     return;
                 }
@@ -1418,7 +1826,7 @@ public class MarkCanvas : DrawingArea {
             foreach (var item in items) item.selected = false;
             if (hit != null) {
                 hit.selected = true;
-                begin_interaction_snapshot();
+                if (hit.type != "svg") begin_interaction_snapshot();
                 dragging = true;
             } else {
                 // 空白处按住拖动 = 平移视图（画面跟随指针）
@@ -1503,13 +1911,26 @@ public class MarkCanvas : DrawingArea {
             return;
         }
 
+        if (rotating) {
+            var sel = selected_item();
+            if (sel != null) {
+                double cx = sel.x + sel.w * 0.5;
+                double cy = sel.y + sel.h * 0.5;
+                double cur_angle = Math.atan2(dy - cy, dx - cx);
+                sel.rotation = compute_svg_rotation(rotate_orig_angle, rotate_start_angle, cur_angle);
+                modified.emit();
+                queue_draw();
+            }
+            return;
+        }
+
         if (resizing) {
             var sel = selected_item();
             if (sel != null && (Math.fabs(dx - last_x) > 0.0001 || Math.fabs(dy - last_y) > 0.0001)) {
                 apply_resize(sel, dx, dy);
                 last_x = dx;
                 last_y = dy;
-                interaction_dirty = true;
+                if (sel.type != "svg") interaction_dirty = true;
                 modified.emit();
                 queue_draw();
             }
@@ -1522,7 +1943,7 @@ public class MarkCanvas : DrawingArea {
                 hit.move(dx - last_x, dy - last_y);
                 last_x = dx;
                 last_y = dy;
-                interaction_dirty = true;
+                if (hit.type != "svg") interaction_dirty = true;
                 modified.emit();
                 queue_draw();
             }
@@ -1538,8 +1959,7 @@ public class MarkCanvas : DrawingArea {
             int handle = hit_resize_handle(x, y);
             if (handle >= 0) {
                 var sel = selected_item();
-                set_cursor_from_name(cursor_for_handle(handle, sel != null && sel.is_line_like()));
-            } else {
+                set_cursor_from_name(cursor_for_handle(handle, sel != null && sel.is_line_like()));            } else {
                 set_cursor_from_name(null);
             }
         }
@@ -1547,11 +1967,21 @@ public class MarkCanvas : DrawingArea {
 
     private void on_released(GestureClick click, int n_press, double x, double y) {
         finish_interaction_snapshot();
+        if (rotating) {
+            rotating = false;
+            resize_handle = -1;
+            set_cursor_from_name(null);
+            selection_changed.emit();
+            queue_draw();
+            return;
+        }
         if (resizing) {
+            bool was_svg = selected_item() != null && selected_item().type == "svg";
             resizing = false;
             resize_handle = -1;
             set_cursor_from_name(null);
-            status_changed.emit(tr("已调整图形大小"));
+            if (!was_svg) status_changed.emit(tr("已调整图形大小"));
+            if (was_svg) selection_changed.emit();
             queue_draw();
             return;
         }
@@ -1645,7 +2075,6 @@ public class MarkWindow : ApplicationWindow {
     private FontDialog font_dialog;
     private TextView text_view;
     private ScrolledWindow text_scroll;
-    private Label status_label;
     private Label zoom_label;
     private ToggleButton[] tool_buttons = {};
     private Tool[] tool_values = {};
@@ -1703,9 +2132,9 @@ public class MarkWindow : ApplicationWindow {
 
         var root = new Box(Orientation.VERTICAL, 0);
         root.append(build_body());
-        root.append(build_status());
         set_child(root);
         set_titlebar(build_header());
+        set_status(tr("准备就绪"));
 
         var key_controller = new Gtk.EventControllerKey();
         key_controller.key_pressed.connect(on_key_pressed);
@@ -1751,6 +2180,12 @@ public class MarkWindow : ApplicationWindow {
         export_png.set_tooltip_text(tr("导出 PNG"));
         export_png.clicked.connect(export_png_dialog);
         header.pack_end(export_png);
+
+        // GTK4 HeaderBar 的 pack_end 后添加者排在左侧，因此导入按钮在导出 PNG 左边。
+        var import_svg = new Button.from_icon_name("insert-image-symbolic");
+        import_svg.set_tooltip_text(tr("导入 SVG"));
+        import_svg.clicked.connect(import_svg_dialog);
+        header.pack_end(import_svg);
 
         return header;
     }
@@ -1823,14 +2258,14 @@ public class MarkWindow : ApplicationWindow {
     }
 
     private Widget build_properties() {
-        var props = new Box(Orientation.VERTICAL, 6);
+        var props = new Box(Orientation.VERTICAL, 4);
         props.margin_end = 8;
         props.margin_top = 8;
         props.margin_bottom = 8;
 
         props_grid = new Gtk.Grid();
-        props_grid.column_spacing = 8;
-        props_grid.row_spacing = 6;
+        props_grid.column_spacing = 6;
+        props_grid.row_spacing = 4;
         props_grid.hexpand = true;
         props.append(props_grid);
 
@@ -1950,7 +2385,7 @@ public class MarkWindow : ApplicationWindow {
         props.append(font_button);
 
         // 多行输入：Entry 不允许换行，改用 TextView + ScrolledWindow，
-        // 高度固定加高，内容多时自己滚动；换行符直接进 item.text，绘制由 Pango 处理多行。
+        // 高度固定为 4 行，内容多时自己滚动；换行符直接进 item.text，绘制由 Pango 处理多行。
         text_view = new TextView();
         text_view.set_wrap_mode(Gtk.WrapMode.NONE);
         text_view.buffer.changed.connect(() => apply_text());
@@ -1958,7 +2393,11 @@ public class MarkWindow : ApplicationWindow {
         text_scroll.set_child(text_view);
         text_scroll.set_policy(PolicyType.AUTOMATIC, PolicyType.AUTOMATIC);
         text_scroll.has_frame = true;
-        text_scroll.height_request = 132;
+        var line_probe = text_view.create_pango_layout(null);
+        line_probe.set_text("X\nX\nX\nX", -1);
+        int probe_w, four_lines_h;
+        line_probe.get_pixel_size(out probe_w, out four_lines_h);
+        text_scroll.height_request = four_lines_h + 10;
         props.append(new Label(tr("文字内容")));
         props.append(text_scroll);
 
@@ -1967,16 +2406,6 @@ public class MarkWindow : ApplicationWindow {
         props.hexpand = false;
         props.width_request = 176;
         return props;
-    }
-
-    private Widget build_status() {
-        status_label = new Label(tr("准备就绪"));
-        status_label.xalign = 0;
-        status_label.margin_start = 8;
-        status_label.margin_end = 8;
-        status_label.margin_top = 8;
-        status_label.margin_bottom = 8;
-        return status_label;
     }
 
     private bool on_key_pressed(uint keyval, uint keycode, ModifierType state) {
@@ -2194,8 +2623,10 @@ public class MarkWindow : ApplicationWindow {
         canvas.tool = tool;
     }
 
+    // 提示统一输出到标准输出（CLI），不再占用窗口底部提示栏。
     private void set_status(string msg) {
-        status_label.set_label(repair_text(msg));
+        stdout.printf("====> %s\n", repair_text(msg));
+        stdout.flush();
     }
 
     private void sync_properties() {
@@ -2205,17 +2636,18 @@ public class MarkWindow : ApplicationWindow {
         bool is_text_like_item = item != null && item.is_text_like();
         bool is_plain_text = item != null && item.type == "text";
         bool is_mosaic_item = item != null && item.type == "mosaic";
+        bool is_svg_item = item != null && item.type == "svg";
 
-        // 填充只对面型（方框/椭圆）有意义；马赛克只开放颗粒大小、移动与缩放手柄。
+        // 填充只对面型（方框/椭圆）有意义；马赛克和 SVG 不开放描边/线宽/阴影。
         bool can_fill = item != null && (item.type == "rect" || item.type == "ellipse");
         fill_button.sensitive = can_fill;
         fill_label.sensitive = can_fill;
-        stroke_button.sensitive = has_item && !is_mosaic_item;
-        width_scale.sensitive = has_item && !is_text_like_item && !is_mosaic_item;
+        stroke_button.sensitive = has_item && !is_mosaic_item && !is_svg_item;
+        width_scale.sensitive = has_item && !is_text_like_item && !is_mosaic_item && !is_svg_item;
         bool can_corner = item != null && item.type == "rect";
         corner_scale.sensitive = can_corner;
         corner_label.sensitive = can_corner;
-        shadow_check.sensitive = has_item && !is_mosaic_item;
+        shadow_check.sensitive = has_item && !is_mosaic_item && !is_svg_item;
         block_scale.sensitive = is_mosaic_item;
         font_button.sensitive = is_text_like_item;
         text_scroll.sensitive = is_plain_text;
@@ -2252,9 +2684,9 @@ public class MarkWindow : ApplicationWindow {
         shadow_dx_scale.set_value(item.shadow_dx);
         shadow_dy_scale.set_value(item.shadow_dy);
         shadow_blur_scale.set_value(item.shadow_blur);
-        shadow_dx_scale.sensitive = item.shadow && !is_mosaic_item;
-        shadow_dy_scale.sensitive = item.shadow && !is_mosaic_item;
-        shadow_blur_scale.sensitive = item.shadow && !is_mosaic_item;
+        shadow_dx_scale.sensitive = item.shadow && !is_mosaic_item && !is_svg_item;
+        shadow_dy_scale.sensitive = item.shadow && !is_mosaic_item && !is_svg_item;
+        shadow_blur_scale.sensitive = item.shadow && !is_mosaic_item && !is_svg_item;
         syncing_props = false;
         update_font_label();
         syncing_text = true;
@@ -2677,6 +3109,35 @@ public class MarkWindow : ApplicationWindow {
         dialog.show();
     }
 
+    private void import_svg_dialog() {
+        var dialog = new FileChooserNative(tr("导入 SVG"), this, FileChooserAction.OPEN, tr("导入"), tr("取消"));
+        var svg_filter = new FileFilter();
+        svg_filter.name = tr("SVG 矢量图");
+        svg_filter.add_pattern("*.svg");
+        svg_filter.add_mime_type("image/svg+xml");
+        dialog.set_filter(svg_filter);
+        dialog.response.connect((response_id) => {
+            if (response_id == ResponseType.ACCEPT || response_id == ResponseType.OK) {
+                var file = dialog.get_file();
+                if (file != null) {
+                    try {
+                        canvas.import_svg(file);
+                    } catch (Error e) {
+                        set_status(tr("导入 SVG 失败：%s").printf(e.message));
+                        var err = new Gtk.AlertDialog("%s", tr("导入 SVG 失败"));
+                        err.detail = e.message;
+                        err.buttons = { tr("确定") };
+                        err.cancel_button = 0;
+                        err.default_button = 0;
+                        err.show(this);
+                    }
+                }
+            }
+            dialog.destroy();
+        });
+        dialog.show();
+    }
+
     private void export_png_dialog() {
         var dialog = new FileChooserNative(tr("导出 PNG"), this, FileChooserAction.SAVE, tr("导出"), tr("取消"));
         var png_filter = new FileFilter();
@@ -2710,6 +3171,15 @@ public class MarkWindow : ApplicationWindow {
                 mark_clean();
             } catch (Error e) {
                 set_status(tr("打开工程失败：%s").printf(e.message));
+            }
+            return;
+        }
+
+        if (path.has_suffix(".svg")) {
+            try {
+                canvas.import_svg(file);
+            } catch (Error e) {
+                set_status(tr("导入 SVG 失败：%s").printf(e.message));
             }
             return;
         }
@@ -2877,6 +3347,65 @@ private static int run_self_tests() {
             return 1;
         }
 
+        // SVG：导入、手柄旋转/缩放、撤销隔离、直接删除与工程往返持久化。
+        string svg_path = GLib.Path.build_filename(dir, "sample.svg");
+        string svg_xml = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"80\">" +
+                         "<rect x=\"0\" y=\"0\" width=\"60\" height=\"80\" fill=\"#ff0000\"/>" +
+                         "<circle cx=\"90\" cy=\"40\" r=\"25\" fill=\"#0000ff\"/></svg>";
+        FileUtils.set_contents(svg_path, svg_xml);
+        var svg_canvas = new MarkCanvas();
+        string svg_err = svg_canvas.run_svg_gesture_test(File.new_for_path(svg_path));
+        if (svg_err != "") {
+            stderr.printf("self-test: SVG gesture/history failed: %s\n", svg_err);
+            return 1;
+        }
+
+        svg_canvas.import_svg(File.new_for_path(svg_path));
+        svg_canvas.items[0].rotation = 37;
+        double saved_svg_w = svg_canvas.items[0].w;
+        string svg_project_path = GLib.Path.build_filename(dir, "svg.vmark");
+        svg_canvas.save_project(File.new_for_path(svg_project_path));
+        var svg_loaded = new MarkCanvas();
+        svg_loaded.load_project(File.new_for_path(svg_project_path));
+        if (svg_loaded.items.length != 1 || svg_loaded.items[0].type != "svg" ||
+            Math.fabs(svg_loaded.items[0].rotation - 37) > 0.01 ||
+            Math.fabs(svg_loaded.items[0].w - saved_svg_w) > 0.01 ||
+            svg_loaded.items[0].svg_data == "" || svg_loaded.can_undo()) {
+            stderr.printf("self-test: SVG project roundtrip failed\n");
+            return 1;
+        }
+        FileUtils.remove(svg_path);
+        FileUtils.remove(svg_project_path);
+
+        // 超出 SVG 自身可视范围（width/height 视口）的元素，即便 overflow="visible" 也不应画出来。
+        string over_path = GLib.Path.build_filename(dir, "overflow.svg");
+        string over_xml = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\" overflow=\"visible\">" +
+                          "<rect x=\"0\" y=\"0\" width=\"100\" height=\"100\" fill=\"#ff0000\"/>" +
+                          "<rect x=\"300\" y=\"0\" width=\"80\" height=\"100\" fill=\"#000000\"/></svg>";
+        FileUtils.set_contents(over_path, over_xml);
+        var over_canvas = new MarkCanvas();
+        over_canvas.background = new Pixbuf(Colorspace.RGB, false, 8, 600, 300);
+        over_canvas.background.fill(0xffffffffu);
+        over_canvas.background_path = "";
+        over_canvas.import_svg(File.new_for_path(over_path));
+        var over_item = over_canvas.items[0];
+        over_item.x = 50; over_item.y = 50; over_item.w = 100; over_item.h = 100;
+        over_item.rotation = 0;
+        string over_png = GLib.Path.build_filename(dir, "overflow.png");
+        over_canvas.export_png(File.new_for_path(over_png));
+        var over_pb = new Pixbuf.from_file(over_png);
+        unowned uint8[] opx = over_pb.get_pixels();
+        int ostr = over_pb.get_rowstride();
+        int och = over_pb.get_n_channels();
+        int o_in = 100 * ostr + 80 * och;   // 视口内红色区域
+        int o_out = 100 * ostr + 360 * och; // 原 SVG x=300..380 映射后落在视口右侧之外
+        if (opx[o_in] < 200 || opx[o_out + 1] < 240 || opx[o_out + 2] < 240) {
+            stderr.printf("self-test: off-viewport SVG content must be clipped (in_r=%d out_g=%d)\n", opx[o_in], opx[o_out + 1]);
+            return 1;
+        }
+        FileUtils.remove(over_path);
+        FileUtils.remove(over_png);
+
         // 同时实例化完整窗口（含标题栏撤销/重做按钮、马赛克工具与属性行），检查 UI 构建。
         var app = new VectorMarkApplication();
         app.register();
@@ -2887,7 +3416,7 @@ private static int run_self_tests() {
         FileUtils.remove(png_path);
         FileUtils.remove(project_path);
         DirUtils.remove(dir);
-        stdout.printf("SELF-TEST PASS: mosaic rendering, project roundtrip, undo/redo\n");
+        stdout.printf("SELF-TEST PASS: mosaic, SVG import/scale/rotate/delete, project roundtrip, undo/redo\n");
         return 0;
     } catch (Error e) {
         stderr.printf("self-test error: %s\n", e.message);
