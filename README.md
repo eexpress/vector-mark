@@ -1,6 +1,6 @@
 # Vector Mark
 
-<p align="center">🇨🇳 🇬🇧 🇫🇷 🇩🇪 🇯🇵 🇰🇷 <a href="https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark-0.4.0-1.fc45.x86_64.rpm"><img src="https://img.shields.io/badge/RPM-Fedora%2045-blue" alt="RPM Fedora 45"></a> <a href="https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark_0.4.0-1_amd64.deb"><img src="https://img.shields.io/badge/DEB-Ubuntu%2026.10-E95420?logo=ubuntu&logoColor=white" alt="DEB Ubuntu 26.10"></a></p>
+<p align="center">🇨🇳 🇬🇧 🇫🇷 🇩🇪 🇯🇵 🇰🇷 <a href="https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark-0.4.1-1.fc45.x86_64.rpm"><img src="https://img.shields.io/badge/RPM-Fedora%2045-blue" alt="RPM Fedora 45"></a> <a href="https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark_0.4.1-1_amd64.deb"><img src="https://img.shields.io/badge/DEB-Ubuntu%2026.10-E95420?logo=ubuntu&logoColor=white" alt="DEB Ubuntu 26.10"></a></p>
 
 一个用 **Vala + GTK4 + Cairo** 写的轻量矢量标注工具：打开截图，加上矩形、椭圆、直线、箭头、文字、序号和马赛克，导出干净的 PNG。
 
@@ -8,7 +8,7 @@
 
 ![Vector Mark 主界面](vector-mark.png)
 
-> 界面截图：左侧工具栏、中间画布、右侧属性栏。工程名 `vector-mark.png`，1920×1200。
+> 界面截图：左侧工具栏、中间画布、右侧属性栏。截图文件 `vector-mark.png`，2020×1256。
 > 操作录屏见 [`vector-mark.mp4`](vector-mark.mp4)。
 
 ---
@@ -177,14 +177,14 @@ sudo ninja -C builddir install
 - 一条命令安装 Fedora 45 RPM：
 
   ```bash
-  sudo dnf install https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark-0.4.0-1.fc45.x86_64.rpm
+  sudo dnf install https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark-0.4.1-1.fc45.x86_64.rpm
   ```
 
 - 一条命令安装 Ubuntu 26.10 DEB：
 
   ```bash
-  wget https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark_0.4.0-1_amd64.deb
-  sudo apt install ./vector-mark_0.4.0-1_amd64.deb
+  wget https://github.com/eexpress/vector-mark/releases/latest/download/vector-mark_0.4.1-1_amd64.deb
+  sudo apt install ./vector-mark_0.4.1-1_amd64.deb
   ```
 
 - 每个 Release 同时附带 `SHA256SUMS`，可执行 `sha256sum -c SHA256SUMS` 校验下载文件。
